@@ -1,0 +1,120 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const load = require('./load');
+
+const PLAYER = '<div class="videoPlayerContainer"><video class="htmlvideoplayer"></video></div>' +
+  '<div class="videoOsdBottom"><button class="btnSubtitles"></button></div>';
+
+// api: ApiClient methods to replace for this test
+async function start(t, api) {
+  const plays = [];
+  const episodes = ['e1', 'e2'].map(Id => ({ Id, Name: Id, Type: 'Episode', SeriesId: 's', SeasonId: 'n', UserData: {} }));
+  const page = load(t, ['JF_Base.js', 'PlayerHelpers/Episode_Panel.js'], {
+    getCurrentUserId: () => 'u',
+    deviceId: () => 'd',
+    getUrl: p => p,
+    getJSON: async url => ({ Items: /Seasons/.test(url) ? [{ Id: 'n', Name: 'Season 1' }] : episodes }),
+    getItem: async (u, id) => episodes.find(e => e.Id === id),
+    getSessions: async () => [{ Id: 'tv', DeviceId: 'other' }, { Id: 'sid', DeviceId: 'd' }],
+    sendPlayCommand: async (sid, cmd) => { plays.push([sid, cmd]); },
+    markPlayed: async () => {},
+    reportPlaybackStart() {},
+    ...api
+  }, PLAYER);
+  await page.advance(1000);
+  const report = async () => { page.window.ApiClient.reportPlaybackStart({ ItemId: 'e1' }); await page.advance(500); };
+  await report();
+  const button = () => page.document.querySelector('.btnNfxEpisodes');
+  const row = () => page.document.querySelectorAll('.nfx-eps-row')[1];
+  const enter = target => {
+    const e = new page.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    target.dispatchEvent(e);
+    return e;
+  };
+  const open = async () => { button().click(); await page.advance(0); };
+  return { ...page, plays, report, button, row, enter, open, mark: () => row().querySelector('.nfx-eps-mark') };
+}
+
+test('Enter on the watched button does not play the episode; Enter on the row does', async t => {
+  const p = await start(t);
+  await p.open();
+  assert.equal(p.enter(p.mark()).defaultPrevented, false);   // the browser still turns it into a click
+  await p.advance(0);
+  assert.equal(p.plays.length, 0);
+
+  p.enter(p.row());
+  await p.advance(0);
+  assert.equal(p.plays.length, 1);
+  assert.equal(p.plays[0][0], 'sid');
+  assert.equal(p.plays[0][1].ItemIds, 'e2');
+  assert.equal(p.plays[0][1].PlayCommand, 'PlayNow');
+});
+
+test('never plays on another device', async t => {
+  const p = await start(t, { getSessions: async () => [{ Id: 'tv', DeviceId: 'other' }] });
+  await p.open();
+  p.row().click();
+  await p.advance(0);
+  assert.equal(p.plays.length, 0);
+  assert.notEqual(p.document.querySelector('.nfx-eps-status').textContent, '');
+});
+
+// Browsers drop the focus from a disabled button. jsdom doesn't, so the fake API call does it.
+for (const fails of [false, true]) {
+  test('the watched button keeps keyboard focus when saving ' + (fails ? 'fails' : 'works'), async t => {
+    const p = await start(t, {
+      markPlayed: async () => {
+        p.document.activeElement.blur();
+        if (fails) throw new Error('offline');
+      }
+    });
+    await p.open();
+    p.mark().focus();
+    p.mark().click();
+    await p.advance(0);
+    assert.equal(p.mark().classList.contains('is-played'), !fails);
+    assert.equal(p.document.activeElement, p.mark());
+  });
+}
+
+test('a failed load does not hide the button for the whole episode', async t => {
+  let online = false;
+  let asked = 0;
+  const p = await start(t, {
+    getItem: async (u, Id) => {
+      asked++;
+      if (!online) throw new Error('offline');
+      return { Id, Type: 'Episode', SeriesId: 's', SeasonId: 'n' };
+    }
+  });
+  assert.equal(p.button().style.display, 'none');
+  for (let i = 0; i < 20; i++) await p.report();   // 10 seconds of trouble
+  assert.ok(asked <= 6, asked + ' requests');       // tries again, but doesn't hammer the server
+  online = true;
+  for (let i = 0; i < 8; i++) await p.report();
+  assert.equal(p.button().style.display, '');
+});
+
+test('closing the panel gives the keyboard back to the player', async t => {
+  const p = await start(t);
+  let spaces = 0;
+  p.document.addEventListener('keydown', e => { if (e.key === ' ') spaces++; });
+  const press = key => p.document.activeElement.dispatchEvent(
+    new p.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const visibility = () => p.window.getComputedStyle(p.row()).visibility;
+  const closers = [
+    () => { p.document.querySelector('.nfx-eps-close').focus(); p.document.querySelector('.nfx-eps-close').click(); },
+    () => { p.mark().focus(); press('Escape'); },
+    () => { p.row().focus(); p.row().click(); }
+  ];
+  for (const [i, close] of closers.entries()) {
+    await p.open();
+    assert.equal(visibility(), 'visible');
+    close();
+    await p.advance(0);
+    assert.equal(p.document.querySelector('#nfx-eps.show'), null);
+    assert.equal(visibility(), 'hidden');          // out of reach of the Tab key
+    press(' ');
+    assert.equal(spaces, i + 1);
+  }
+});

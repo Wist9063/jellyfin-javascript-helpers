@@ -1,0 +1,99 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const load = require('./load');
+
+const MOVIE = { Id: 'm', Name: 'Some Movie', Type: 'Movie', RunTimeTicks: 60 * 6e8 };
+
+async function start(t, getItem, getSessions) {
+  const page = load(t, ['JF_Base.js', 'PlayerHelpers/Pause_Screen.js'], {
+    getCurrentUserId: () => 'u', deviceId: () => 'd',
+    getItem: getItem || (async () => MOVIE), getSessions: getSessions || (async () => []),
+    reportPlaybackStart() {}, reportPlaybackStopped() {}
+  }, '<video class="htmlvideoplayer"></video>');
+  const video = page.document.querySelector('video');
+  let plays = 0;
+  video.play = () => { plays++; };
+  await page.advance(1000);
+  page.window.ApiClient.reportPlaybackStart({ ItemId: 'm', PositionTicks: 10 * 6e8 });
+  await page.advance(0);
+  const mouse = x => page.document.dispatchEvent(new page.window.MouseEvent('mousemove', { clientX: x }));
+  mouse(0);
+  const screen = () => page.document.querySelector('#nfx-pause');
+  return {
+    ...page, mouse, screen, plays: () => plays,
+    shown: () => !!screen() && screen().classList.contains('show'),
+    fire: type => video.dispatchEvent(new page.window.Event(type))
+  };
+}
+
+test('appears after 5 idle seconds and says what is left', async t => {
+  const p = await start(t);
+  p.fire('pause');
+  await p.advance(4900);
+  assert.equal(p.shown(), false);
+  await p.advance(200);
+  assert.equal(p.shown(), true);
+  assert.match(p.screen().textContent, /Some Movie/);
+  assert.match(p.screen().textContent, /50 min left/);
+});
+
+test('real activity hides it, tiny movement does not', async t => {
+  const p = await start(t);
+  p.fire('pause');
+  await p.advance(5100);
+  p.mouse(5);
+  assert.equal(p.shown(), true);
+  p.mouse(50);
+  assert.equal(p.shown(), false);
+  await p.advance(5100);
+  assert.equal(p.shown(), true);
+  p.fire('play');
+  assert.equal(p.shown(), false);
+});
+
+test('a click resumes', async t => {
+  const p = await start(t);
+  p.fire('pause');
+  await p.advance(5100);
+  p.screen().click();
+  assert.equal(p.plays(), 1);
+  assert.equal(p.shown(), false);
+});
+
+test('waits while a menu or the episode panel is open', async t => {
+  const p = await start(t);
+  for (const html of ['<div class="dialogContainer"><div class="dialog"></div></div>', '<div id="nfx-eps" class="show"></div>']) {
+    p.document.body.insertAdjacentHTML('beforeend', html);
+    p.fire('pause');
+    await p.advance(12e3);
+    assert.equal(p.shown(), false);
+    p.document.body.lastElementChild.remove();
+    await p.advance(5100);
+    assert.equal(p.shown(), true);
+    p.fire('play');
+  }
+});
+
+test('a failed load does not turn it off for the whole video', async t => {
+  let online = false;
+  const p = await start(t, async () => { if (!online) throw new Error('offline'); return MOVIE; });
+  p.fire('pause');
+  await p.advance(5100);
+  assert.equal(p.shown(), false);
+  online = true;
+  p.mouse(50);
+  await p.advance(5100);
+  assert.equal(p.shown(), true);
+});
+
+test('asks the server what is playing when the start was missed', async t => {
+  const p = await start(t, undefined, async () => [
+    { Id: 'tv', DeviceId: 'other', NowPlayingItem: { Id: 'x' }, PlayState: { PositionTicks: 0 } },
+    { Id: 'sid', DeviceId: 'd', NowPlayingItem: { Id: 'm' }, PlayState: { PositionTicks: 20 * 6e8 } }
+  ]);
+  p.window.ApiClient.reportPlaybackStopped({ ItemId: 'm' });
+  p.fire('pause');
+  await p.advance(5100);
+  assert.equal(p.shown(), true);
+  assert.match(p.screen().textContent, /40 min left/);
+});
