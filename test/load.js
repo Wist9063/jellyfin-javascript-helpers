@@ -51,3 +51,14 @@ module.exports = function load(t, files, ApiClient, html, setup) {
   [].concat(files).forEach(run);
   return { window, document: window.document, advance, run, now: () => start + now };
 };
+
+// In Firefox, Jellyfin's player drops a click when the pointer went down on another element.
+// Returns a function that clicks the way a user does.
+module.exports.firefoxPlayer = ({ window, document }) => {
+  let down = null;
+  window.addEventListener('pointerdown', e => { down = e.target; }, true);
+  document.addEventListener('click', e => {
+    if (!e.target.contains(down)) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  return target => { target.dispatchEvent(new window.Event('pointerdown', { bubbles: true })); target.click(); };
+};

@@ -179,3 +179,45 @@ for (const [label, deviceId, want] of [['this browser', 'd', ['sid']], ['nothing
     assert.equal(p.window.location.hash.startsWith('#/details'), !want.length);
   });
 }
+
+test('the billboard comes back by itself after a failed load', async t => {
+  let up = false;
+  let calls = 0;
+  const p = start(t, {}, HOME, {
+    getItems: async () => {
+      calls++;
+      if (!up) throw new Error('down');
+      return { Items: [item('a', 'Movie')] };
+    }
+  });
+  const hidden = () => p.$('#nfx-bb').classList.contains('nfx-bb-empty');
+  await p.advance(100e3);
+  assert.ok(hidden());
+  assert.ok(calls >= 3 && calls <= 5, calls + ' tries');     // every 30 seconds, not every second
+  up = true;
+  await p.advance(31e3);
+  assert.ok(!hidden());
+  assert.ok(p.play());
+});
+
+test('the billboard also comes back when a later reshuffle fails', async t => {
+  let up = true;
+  const p = start(t, {}, HOME, {
+    getItems: async () => {
+      if (!up) throw new Error('down');
+      return { Items: [item('a', 'Movie')] };
+    }
+  });
+  const hidden = () => p.$('#nfx-bb').classList.contains('nfx-bb-empty');
+  await p.advance(5000);
+  p.leave();
+  await p.advance(24 * 3600e3);
+  up = false;
+  p.window.localStorage.clear();
+  p.comeBack();
+  await p.advance(2000);
+  assert.ok(hidden());
+  up = true;
+  await p.advance(31e3);
+  assert.ok(!hidden());
+});

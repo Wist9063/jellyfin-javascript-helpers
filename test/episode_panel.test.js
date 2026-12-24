@@ -118,3 +118,41 @@ test('closing the panel gives the keyboard back to the player', async t => {
     assert.equal(spaces, i + 1);
   }
 });
+
+test('a season added later shows up without a reload', async t => {
+  const seasons = [{ Id: 'n', Name: 'Season 1' }];
+  const p = await start(t, { getJSON: async url => ({ Items: /Seasons/.test(url) ? seasons.slice() : [] }) });
+  const names = () => [...p.document.querySelectorAll('.nfx-eps-seasons option')].map(o => o.textContent);
+  await p.open();
+  assert.deepEqual(names(), ['Season 1']);
+  p.document.querySelector('.nfx-eps-close').click();
+  seasons.push({ Id: 'n2', Name: 'Season 2' });
+  await p.open();
+  assert.deepEqual(names(), ['Season 1', 'Season 2']);
+});
+
+test('the open panel follows to another show', async t => {
+  const item = (Id, show) => ({ Id, Name: Id, Type: 'Episode', SeriesId: show, SeriesName: 'Show ' + show, SeasonId: show + '1' });
+  let slow = null;
+  const p = await start(t, {
+    getItem: async (u, id) => id === 'b' ? item('b', 'B') : item('e1', 'A'),
+    getJSON: async url => {
+      const show = /Shows\/(\w)/.exec(url)[1];
+      if (!/Seasons/.test(url)) return { Items: [item(show === 'B' ? 'b' : 'e1', show)] };
+      if (show === 'A' && slow) await slow;
+      return { Items: [1, 2].map(n => ({ Id: show + n, Name: show + ' season ' + n })) };
+    }
+  });
+  const $ = sel => p.document.querySelector(sel);
+  let answer;
+  slow = new Promise(r => { answer = r; });
+  await p.open();
+  p.window.ApiClient.reportPlaybackStart({ ItemId: 'b' });
+  await p.advance(500);
+  answer();                                       // Show A's seasons arrive last
+  await p.advance(500);
+  assert.equal($('.nfx-eps-series').textContent, 'Show B');
+  assert.deepEqual([...p.document.querySelectorAll('option')].map(o => o.textContent), ['B season 1', 'B season 2']);
+  assert.equal($('.nfx-eps-seasons').value, 'B1');
+  assert.equal($('.nfx-eps-name').textContent, 'b');
+});

@@ -49,6 +49,7 @@
   };
 
   let statsEl = null;
+  let watched = null;
   let observer = null;
   let pingTimer = null;
   let gen = 0;
@@ -205,6 +206,8 @@
     pingTimer = setTimeout(function () { loop(my); }, PING_EVERY_MS);
   }
 
+  function panelOf(el) { return el.closest('.playerStats') || el.parentNode || el; }
+
   function start(el) {
     statsEl = el;
     moves.n = 0;
@@ -213,9 +216,9 @@
     nowText = 'measuring...';
     avgText = '';
     nowColor = '';
-    const root = el.closest('.playerStats') || el.parentNode || el;
+    watched = panelOf(el);
     observer = new MutationObserver(ensureRow);
-    observer.observe(root, { childList: true, subtree: true });
+    observer.observe(watched, { childList: true, subtree: true });
     ensureRow();
     loop(++gen);
   }
@@ -226,17 +229,13 @@
     pingTimer = null;
     if (observer) observer.disconnect();
     observer = null;
-    statsEl = null;
+    statsEl = watched = null;
   }
 
   setInterval(function () {
     const el = findStats();
-    if (el === statsEl) return;
     if (!el) { stop(); return; }
-    if (statsEl && el.closest('.playerStats') === statsEl.closest('.playerStats')) {
-      statsEl = el;
-      return;
-    }
+    if (panelOf(el) === watched) { statsEl = el; return; }
     stop();
     start(el);
   }, 500);

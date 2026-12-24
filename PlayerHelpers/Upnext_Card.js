@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 2)) {
+  if (!base || !(base.version >= 4)) {
     if (tries === 50) console.error('[nfx-upnext] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -15,6 +15,7 @@
   const POS_BOTTOM = '4vh';       // distance from the bottom edge (px, vw or vh)
   const CARD_WIDTH = '360px';     // never wider than 80% of the screen
   const GAP_PX = 12;              // space kept above anything the card moves up for
+  const RETRY_MS = 10000;         // wait this long before asking again after a failed lookup
   // The card sits in the corner and moves up only while one of these is showing
   // underneath it: the player controls, and skip buttons (intro/credits skip).
   const LIFT_OVER = ['.videoOsdBottom', '.skip-button', '#skipIntro', '.skipIntro'];
@@ -121,20 +122,7 @@
   document.head.appendChild(style);
 
   const dbg = base.logger(LOG, DEBUG);
-
-  function el(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-
-  function stripTags(s) { return (s || '').replace(/<[^>]*>/g, '').trim(); }
-
-  function overlayHost() {
-    const fs = document.fullscreenElement || document.webkitFullscreenElement;
-    return fs && fs.tagName !== 'VIDEO' ? fs : document.body;
-  }
+  const { el, stripTags, overlayHost, applyThemeFont, thumbUrl } = base;
 
   function ensureCard() {
     if (!card) {
@@ -147,33 +135,10 @@
     return card;
   }
 
-  function applyThemeFont(o) {
-    const ref = document.querySelector(
-      '.videoOsdBottom, .osdTitle, .skinHeader, .mainAnimatedPage, .mainAnimatedPages'
-    ) || document.body;
-    const cs = getComputedStyle(ref);
-    o.style.fontFamily = cs.fontFamily;
-  }
-
   function useItem(id) {
     if (!id || id === currentId) return;
     currentId = id;
     prefetchNext(currentId);
-  }
-
-  function thumbUrl(it) {
-    const api = window.ApiClient;
-    if (it.ImageTags && it.ImageTags.Primary) {
-      return api.getImageUrl(it.Id, { type: 'Primary', maxWidth: 640, tag: it.ImageTags.Primary });
-    }
-    if (it.ParentThumbItemId && it.ParentThumbImageTag) {
-      return api.getImageUrl(it.ParentThumbItemId, { type: 'Thumb', maxWidth: 640, tag: it.ParentThumbImageTag });
-    }
-    if (it.ParentBackdropItemId && it.ParentBackdropImageTags && it.ParentBackdropImageTags[0]) {
-      return api.getImageUrl(it.ParentBackdropItemId,
-        { type: 'Backdrop', maxWidth: 640, tag: it.ParentBackdropImageTags[0] });
-    }
-    return null;
   }
 
   function prefetchNext(itemId) {
@@ -186,7 +151,8 @@
     nextCache.promise = Promise.resolve()
       .then(function () { return base.itemPromise(itemId); })
       .then(function (cur) {
-        if (!cur || cur.Type !== 'Episode' || !cur.SeriesId) return null;
+        if (!cur) throw new Error('empty answer');
+        if (cur.Type !== 'Episode' || !cur.SeriesId) return null;
         return base.apiGet('Shows/' + cur.SeriesId + '/Episodes',
           { userId: userId, startItemId: itemId, limit: 3, fields: 'Overview' }).then(function (res) {
           const items = (res && res.Items) || [];
@@ -194,7 +160,7 @@
           for (let k = 0; k < items.length; k++) if (items[k].Id === itemId) { i = k; break; }
           const next = i >= 0 ? items[i + 1] || null : null;
           dbg('next episode is', next && next.Name || 'unknown');
-          const t = next && thumbUrl(next);
+          const t = next && thumbUrl(next, 640);
           if (t) { const img = new Image(); img.src = t; }
           return next;
         });
@@ -206,6 +172,7 @@
       .catch(function (e) {
         console.warn(LOG, 'could not look up the next episode', e);
         if (nextCache.forId === itemId) { nextCache.forId = null; nextCache.promise = null; }
+        setTimeout(function () { if (currentId === itemId) currentId = null; }, RETRY_MS);
         return null;
       });
     return nextCache.promise;
@@ -220,17 +187,6 @@
       if (!list[i].closest('.hide')) fallback = list[i];
     }
     return fallback || list[list.length - 1] || null;
-  }
-
-  function visibleControl(sel) {
-    const all = document.querySelectorAll(sel);
-    let fallback = null;
-    for (let i = 0; i < all.length; i++) {
-      if (all[i].closest('.hide')) continue;
-      if (all[i].getClientRects().length) return all[i];
-      fallback = all[i];
-    }
-    return fallback;
   }
 
   function jfVisible(d) {
@@ -273,7 +229,7 @@
     if (n && (!fb.title || fb.title.indexOf(n.Name) !== -1)) {
       return {
         key: 'api:' + n.Id, episode: true, title: episodeTitle(n),
-        overview: stripTags(n.Overview) || fb.overview, img: thumbUrl(n) || fb.img
+        overview: stripTags(n.Overview) || fb.overview, img: thumbUrl(n, 640) || fb.img
       };
     }
     return { key: 'jf:' + fb.title + '|' + fb.img, episode: fb.episode,
@@ -281,7 +237,7 @@
   }
 
   function secondsLeft(d) {
-    const v = document.querySelector('video.htmlvideoplayer');
+    const v = base.mainVideo();
     if (v && isFinite(v.duration) && v.duration > 0) return Math.max(0, v.duration - v.currentTime);
     const t = d && d.querySelector('.upNextDialog-nextVideoText, .upNextDialog-countdownText');
     const m = t && /(\d+)/.exec(t.textContent);
@@ -434,9 +390,9 @@
   function startNext(e) {
     if (e) e.stopPropagation();
     if (!jfDialog) return;
-    const b = jfDialog.querySelector('.btnStartNow') || visibleControl('.btnNextTrack');
+    const b = jfDialog.querySelector('.btnStartNow') || base.pickVisible('.btnNextTrack');
     hideCard();
-    if (b) b.click();
+    if (b) base.press(b);
   }
 
   function watchCredits(e) {
@@ -444,11 +400,11 @@
     const b = jfDialog && jfDialog.querySelector('.btnHide');
     suppressed = true;
     hideCard();
-    if (b) b.click();
+    if (b) base.press(b);
   }
 
   setInterval(function () {
-    const v = document.querySelector('video.htmlvideoplayer');
+    const v = base.mainVideo();
     if (v) useItem(base.state().id);
     const d = v ? findDialog() : null;
     if (v && !d && !loggedMissing) { dbg('no .upNextDialog in the page yet'); loggedMissing = true; }
@@ -476,7 +432,7 @@
     check: function () {
       const d = findDialog();
       return {
-        player: !!document.querySelector('video.htmlvideoplayer'),
+        player: !!base.mainVideo(),
         popups: document.querySelectorAll('.upNextDialog').length,
         popupFound: !!d,
         popupVisible: !!d && jfVisible(d),

@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 2)) {
+  if (!base || !(base.version >= 4)) {
     if (tries === 50) console.error('[nfx-pause] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -154,13 +154,7 @@
   document.head.appendChild(style);
 
   const dbg = base.logger(LOG, DEBUG);
-
-  function el(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
+  const { el, isMainVideo, overlayHost, applyThemeFont } = base;
 
   function iconChip(svg, text, cls) {
     const s = el('span', 'nfx-chip ' + cls);
@@ -169,19 +163,9 @@
     return s;
   }
 
-  function isMainVideo(v) {
-    return !!v && v.tagName === 'VIDEO' &&
-      (v.classList.contains('htmlvideoplayer') || !!v.closest('.videoPlayerContainer'));
-  }
-
   function stillPaused() {
     return !!activeVideo && activeVideo.paused && !activeVideo.ended &&
       document.contains(activeVideo);
-  }
-
-  function overlayHost() {
-    const fs = document.fullscreenElement || document.webkitFullscreenElement;
-    return fs && fs.tagName !== 'VIDEO' ? fs : document.body;
   }
 
   function ensureOverlay() {
@@ -194,6 +178,8 @@
         const v = activeVideo;
         hide();
         if (v && v.paused) {
+          const btn = document.querySelector('#videoOsdPage:not(.hide) .btnPause');
+          if (btn) { base.press(btn); return; }
           const p = v.play();
           if (p && p.catch) p.catch(function () {});
         }
@@ -202,27 +188,6 @@
     const host = overlayHost();
     if (overlay.parentNode !== host) host.appendChild(overlay);
     return overlay;
-  }
-
-  function applyThemeFont(o) {
-    const ref = document.querySelector(
-      '.videoOsdBottom, .osdTitle, .skinHeader, .mainAnimatedPage, .mainAnimatedPages'
-    ) || document.body;
-    const cs = getComputedStyle(ref);
-    o.style.fontFamily = cs.fontFamily;
-    o.style.letterSpacing = cs.letterSpacing;
-  }
-
-  function progressColor() {
-    if (PROGRESS_COLOR) return PROGRESS_COLOR;
-    const wrap = el('div', 'itemProgressBar');
-    const probe = el('div', 'itemProgressBarForeground');
-    wrap.style.cssText = 'position:absolute;visibility:hidden;width:10px;height:4px;';
-    wrap.appendChild(probe);
-    document.body.appendChild(wrap);
-    const c = getComputedStyle(probe).backgroundColor;
-    wrap.remove();
-    return c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)' ? c : '#e50914';
   }
 
   function logoUrl(item) {
@@ -374,7 +339,7 @@
     const item = np.item;
     const ticks = np.ticks;
     const o = ensureOverlay();
-    applyThemeFont(o);
+    o.style.letterSpacing = applyThemeFont(o).letterSpacing;
     o.textContent = '';
     endsRef = null;
 
@@ -438,7 +403,7 @@
       const fill = el('div', 'nfx-bar-fill');
       const pct = Math.min(100, Math.max(0, (ticks / runtime) * 100));
       fill.style.width = pct.toFixed(1) + '%';
-      fill.style.background = progressColor();
+      fill.style.background = PROGRESS_COLOR || base.themeColor();
       bar.appendChild(fill);
       prog.appendChild(bar);
       appendTime(prog, remainingSec);
@@ -539,7 +504,7 @@
   window.nfx.scripts.pause = {
     check: function () {
       return {
-        player: !!document.querySelector('video.htmlvideoplayer'),
+        player: !!base.mainVideo(),
         paused: stillPaused(),
         shown: !!overlay && overlay.classList.contains('show'),
         item: cache.id || base.state().id || '-',

@@ -9,10 +9,10 @@ const PAGE = '<video class="htmlvideoplayer"></video>' +
 
 const ep = (n, Name) => ({ Id: 'e' + n, Name, Type: 'Episode', SeriesId: 's', ParentIndexNumber: 1, IndexNumber: n });
 
-async function start(t, getJSON) {
+async function start(t, getJSON, getItem) {
   const page = load(t, ['JF_Base.js', 'PlayerHelpers/Upnext_Card.js'], {
     getCurrentUserId: () => 'u', getUrl: p => p,
-    getItem: async () => ep(1, 'One'),
+    getItem: getItem || (async () => ep(1, 'One')),
     getJSON: getJSON || (async () => ({ Items: [ep(1, 'One'), ep(2, 'Two')] })),
     reportPlaybackStart() {}
   }, PAGE);
@@ -99,4 +99,37 @@ test('the hidden card can not skip another episode', async t => {
   next.click();
   assert.equal(skips, 0);
   assert.deepEqual(p.clicks, ['btnStartNow']);
+});
+
+for (const broken of ['episode list', 'current item']) {
+  test('looks up the next episode again after a failed load: ' + broken, async t => {
+    let up = false;
+    let calls = 0;
+    const answer = (name, value) => async () => {
+      if (broken !== name) return value;
+      calls++;
+      if (!up) throw new Error('down');
+      return value;
+    };
+    const p = await start(t, answer('episode list', { Items: [ep(1, 'One'), ep(2, 'Two')] }),
+      answer('current item', ep(1, 'One')));
+    await p.advance(25e3);
+    assert.ok(calls >= 2 && calls <= 4, calls + ' tries');   // every 10 seconds, not all the time
+    up = true;
+    await p.advance(11e3);
+    p.dialog.classList.remove('hide');
+    await p.advance(250);
+    assert.equal(p.$('.nfx-un-title').textContent, 'S1:E2 \u201CTwo\u201D');
+  });
+}
+
+test("both buttons reach Jellyfin's in Firefox", async t => {
+  for (const [ours, theirs] of [['.nfx-un-next', 'btnStartNow'], ['.nfx-un-credits', 'btnHide']]) {
+    const p = await start(t);
+    const click = load.firefoxPlayer(p);
+    p.dialog.classList.remove('hide');
+    await p.advance(250);
+    click(p.$(ours));
+    assert.deepEqual(p.clicks, [theirs]);
+  }
 });

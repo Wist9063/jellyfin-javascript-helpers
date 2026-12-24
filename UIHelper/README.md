@@ -31,6 +31,6 @@ A bell in the header that counts what's been added since you last looked. The li
 |---|---|---|
 | `TYPES` | `Movie`, `Episode` | Add `MusicAlbum` or `Audio` to include music |
 | `FETCH_LIMIT` | 200 | Newest items to look at. Adding more than this at once hides older items |
-| `SHOW_LIMIT` | 15 | Rows in the list |
+| `SHOW_LIMIT` | 15 | Rows in the list. New items always show, even past this |
 | `REFRESH_MIN` | 10 | Minutes between checks |
 | `FIRST_RUN_DAYS` | 2 | On first use, count this many days back as new |

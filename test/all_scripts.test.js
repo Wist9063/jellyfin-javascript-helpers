@@ -46,7 +46,7 @@ for (const file of NEEDS_BASE) {
       const errors = [];
       const page = load(t, [file, file], undefined, '', window => {
         window.console.error = m => errors.push(m);
-        if (old) window.nfx = { scripts: {}, base: { version: 1 } };
+        if (old) window.nfx = { scripts: {}, base: { version: 3 } };
       });
       await page.advance(20e3);
       assert.equal(errors.length, 2);             // one per pasted copy, not one per try
@@ -82,3 +82,31 @@ for (const [label, order] of [['first', [BASE, ...OTHERS]], ['last', [...OTHERS,
     assert.equal(out.upnext.playing, 'm');
   });
 }
+
+test('a hidden player left behind is ignored', async t => {
+  const page = load(t, [BASE, 'PlayerDiag/BufferStat.js', 'PlayerDiag/NetStat.js', 'PlayerHelpers/Episode_Panel.js', 'PlayerHelpers/Upnext_Card.js'], {
+    getCurrentUserId: () => 'u', getUrl: p => p, getImageUrl: () => 'x', getJSON: async () => ({ Items: [] }),
+    getItem: async (u, Id) => ({ Id, Name: Id, Type: 'Episode', SeriesId: 's', SeasonId: 'n' }),
+    reportPlaybackStart() {}
+  }, '<div class="videoPlayerContainer hide"><video class="htmlvideoplayer"></video></div>' +
+    '<div class="videoPlayerContainer"><video class="htmlvideoplayer"></video></div>' +
+    '<div class="videoOsdBottom"><button class="btnSubtitles"></button></div>' +
+    '<div class="playerStats"><div class="playerStats-stats"></div></div>' +
+    '<div class="upNextDialog"><div class="upNextDialog-title">Two</div></div>', window => {
+    const [old, live] = window.document.querySelectorAll('video');
+    const set = (v, o) => Object.entries(o).forEach(([k, value]) => Object.defineProperty(v, k, { value, writable: true }));
+    set(old, { currentTime: 0, duration: 999, currentSrc: '', buffered: { length: 1, start: () => 0, end: () => 0 } });
+    set(live, { currentTime: 0, duration: 100, currentSrc: 'http://localhost/v.mkv', buffered: { length: 1, start: () => 0, end: () => 50 } });
+    Object.defineProperty(window.performance, 'now', { value: () => 60e3 });
+    window.PerformanceObserver = class { observe() {} };
+  });
+  const $ = sel => page.document.querySelector(sel);
+  page.window.ApiClient.reportPlaybackStart({ ItemId: 'e', PositionTicks: 0 });
+  page.document.querySelectorAll('video')[1].currentTime = 20;
+  await page.advance(3000);
+  assert.equal(page.window.nfx.base.position(), 20e7);
+  assert.equal($('.nfx-buffer-row .nfx-now').textContent, '30 s ahead');
+  assert.equal($('.nfx-network-row .nfx-now').textContent, 'not measurable in direct play');
+  assert.equal($('.btnNfxEpisodes').style.display, '');
+  assert.match($('.nfx-un-label').textContent, /in 80s/);
+});

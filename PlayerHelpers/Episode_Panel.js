@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 2)) {
+  if (!base || !(base.version >= 4)) {
     if (tries === 50) console.error('[nfx-episodes] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -44,7 +44,6 @@
   let current = null;
   let shownSeasonId = null;
   let starting = false;
-  const seasonsCache = {};
   const episodesCache = {};
 
   const ICON_EPISODES = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" ' +
@@ -177,60 +176,13 @@
   document.head.appendChild(style);
 
   const dbg = base.logger(LOG, DEBUG);
-
-  function el(tag, cls, text) {
-    const e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text != null) e.textContent = text;
-    return e;
-  }
-
-  function stripTags(s) { return (s || '').replace(/<[^>]*>/g, '').trim(); }
-
-  function overlayHost() {
-    const fs = document.fullscreenElement || document.webkitFullscreenElement;
-    return fs && fs.tagName !== 'VIDEO' ? fs : document.body;
-  }
-
-  function applyThemeFont(o) {
-    const ref = document.querySelector(
-      '.videoOsdBottom, .osdTitle, .skinHeader, .mainAnimatedPage, .mainAnimatedPages'
-    ) || document.body;
-    o.style.fontFamily = getComputedStyle(ref).fontFamily;
-  }
-
-  function accentColor() {
-    if (ACCENT) return ACCENT;
-    const wrap = el('div', 'itemProgressBar');
-    const probe = el('div', 'itemProgressBarForeground');
-    wrap.style.cssText = 'position:absolute;visibility:hidden;width:10px;height:4px;';
-    wrap.appendChild(probe);
-    document.body.appendChild(wrap);
-    const c = getComputedStyle(probe).backgroundColor;
-    wrap.remove();
-    return c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)' ? c : '#e50914';
-  }
+  const { el, stripTags, overlayHost, applyThemeFont, thumbUrl } = base;
 
   function runtimeText(ticks) {
     if (!ticks) return '';
     const mins = Math.round(ticks / 6e8);
     if (mins < 60) return mins + 'm';
     return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
-  }
-
-  function thumbUrl(it) {
-    const api = window.ApiClient;
-    if (it.ImageTags && it.ImageTags.Primary) {
-      return api.getImageUrl(it.Id, { type: 'Primary', maxWidth: 320, tag: it.ImageTags.Primary });
-    }
-    if (it.ParentThumbItemId && it.ParentThumbImageTag) {
-      return api.getImageUrl(it.ParentThumbItemId, { type: 'Thumb', maxWidth: 320, tag: it.ParentThumbImageTag });
-    }
-    if (it.ParentBackdropItemId && it.ParentBackdropImageTags && it.ParentBackdropImageTags[0]) {
-      return api.getImageUrl(it.ParentBackdropItemId,
-        { type: 'Backdrop', maxWidth: 320, tag: it.ParentBackdropImageTags[0] });
-    }
-    return null;
   }
 
   function setPlayed(item, played) {
@@ -257,7 +209,7 @@
   }
 
   function playerGone() {
-    const v = document.querySelector('video.htmlvideoplayer');
+    const v = base.mainVideo();
     if (!v || !document.contains(v) || v.closest('.hide')) return true;
     const osd = activeOsd();
     if (!osd || !document.contains(osd)) return true;
@@ -277,11 +229,13 @@
       .then(function (item) {
         if (currentId !== itemId) return;
         if (!item) throw new Error('empty answer');
+        const before = current && current.SeriesId;
         current = item;
         dbg('item is', current.Type, current.Name);
         updateButton();
         if (!open) return;
         if (current.Type !== 'Episode') { closePanel(); return; }
+        if (current.SeriesId !== before) { openPanel(); return; }
         loadSeason(current.SeasonId, true);
       })
       .catch(function (e) {
@@ -357,18 +311,13 @@
   }
 
   function getSeasons(seriesId) {
-    if (!seasonsCache[seriesId]) {
-      const api = window.ApiClient;
-      seasonsCache[seriesId] = base.apiGet('Shows/' + seriesId + '/Seasons',
-        { userId: api.getCurrentUserId() })
-        .then(function (res) { return (res && res.Items) || []; })
-        .catch(function (e) {
-          console.warn(LOG, 'could not load seasons', e);
-          delete seasonsCache[seriesId];
-          return [];
-        });
-    }
-    return seasonsCache[seriesId];
+    const api = window.ApiClient;
+    return base.apiGet('Shows/' + seriesId + '/Seasons', { userId: api.getCurrentUserId() })
+      .then(function (res) { return (res && res.Items) || []; })
+      .catch(function (e) {
+        console.warn(LOG, 'could not load seasons', e);
+        return [];
+      });
   }
 
   function getEpisodes(seriesId, seasonId) {
@@ -490,7 +439,7 @@
 
     const thumb = el('div', 'nfx-eps-thumb');
     thumb.appendChild(el('div', 'nfx-eps-ratio'));
-    const src = thumbUrl(item);
+    const src = thumbUrl(item, 320);
     if (src) {
       const img = el('img');
       img.alt = '';
@@ -609,7 +558,7 @@
     if (!current || current.Type !== 'Episode') return;
     const r = ensurePanel();
     applyThemeFont(parts.panel);
-    parts.panel.style.setProperty('--nfx-accent', accentColor());
+    parts.panel.style.setProperty('--nfx-accent', ACCENT || base.themeColor());
     parts.series.textContent = current.SeriesName || '';
     positionPanel();
     open = true;
@@ -617,8 +566,9 @@
     r.classList.add('show');
     dbg('panel opened for', current.SeriesName);
     message(TEXT.loading);
-    getSeasons(current.SeriesId).then(function (seasons) {
-      if (!open) return;
+    const seriesId = current.SeriesId;
+    getSeasons(seriesId).then(function (seasons) {
+      if (!open || current.SeriesId !== seriesId) return;
       parts.seasons.textContent = '';
       for (let i = 0; i < seasons.length; i++) {
         const o = el('option', null, seasons[i].Name ||

@@ -170,3 +170,19 @@ for (const [label, method, rows, want] of [
     assert.equal(p.value('network'), want);
   });
 }
+
+for (const [name, file] of [['ping', PING], ['buffer', BUFFER], ['network', NET]]) {
+  test(name + ': the row stays through redraws after the player restarts', async t => {
+    const p = start(t, file);
+    await p.advance(3000);
+    p.$('.playerStats').classList.add('hide');
+    p.document.body.insertAdjacentHTML('beforeend',
+      '<div class="playerStats"><div class="playerStats-stats">' + ROWS + '</div></div>');
+    const fresh = p.document.querySelectorAll('.playerStats-stats')[1];
+    p.panel.innerHTML = ROWS;                     // the old panel redraws once more
+    await p.advance(1000);
+    fresh.innerHTML = ROWS;
+    await p.advance(0);                           // no timer runs: this is the MutationObserver
+    assert.ok(fresh.querySelector('.nfx-' + name + '-row'));
+  });
+}

@@ -97,3 +97,20 @@ test('asks the server what is playing when the start was missed', async t => {
   assert.equal(p.shown(), true);
   assert.match(p.screen().textContent, /40 min left/);
 });
+
+test("a click resumes through Jellyfin's own button, so a watch party follows", async t => {
+  const p = await start(t);
+  const pressed = [];
+  // an old page, and the current one with its controls faded out
+  p.document.body.insertAdjacentHTML('beforeend',
+    '<div id="videoOsdPage" class="page hide"><button class="btnPause" id="old"></button></div>' +
+    '<div id="videoOsdPage" class="page"><div class="videoOsdBottom-maincontrols hide"><button class="btnPause" id="now"></button></div></div>');
+  p.document.querySelectorAll('.btnPause').forEach(b => b.addEventListener('click', () => pressed.push(b.id)));
+  const click = load.firefoxPlayer(p);
+  p.fire('pause');
+  await p.advance(5100);
+  click(p.screen());
+  assert.deepEqual(pressed, ['now']);
+  assert.equal(p.plays(), 0);
+  assert.equal(p.shown(), false);
+});

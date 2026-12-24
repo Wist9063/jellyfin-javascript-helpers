@@ -181,6 +181,7 @@
   let switching = false;
   let nativeActions = null;
   let lastError = null;
+  let failedAt = 0;
   let nextUp = {};
   const logoReady = {};
   let prefetchT = null;
@@ -338,6 +339,7 @@
     }).catch(function (e) {
       if (userId() !== uid) return [];
       lastError = String((e && e.status) || e);
+      failedAt = Date.now();
       console.warn(LOG, 'could not load featured titles', e);
       return [];
     }).then(function (r) { if (loading === mine) loading = null; return r; });
@@ -841,8 +843,10 @@
     const uid = userId();
     if (uid !== lastUser) { lastUser = uid; reset(); }
     if (!uid) return;
-    if (picksUser !== uid && !loading && !lastError) {
+    if (!loading && (lastError ? Date.now() - failedAt >= 30e3 : picksUser !== uid)) {
       fetchPicks().then(function (list) {
+        const now = homeTab();
+        if (list.length && now && root && root.classList.contains('nfx-bb-empty')) mount(now);
         if (list.length && !SAVE_DATA && index < 0) {
           preload(pictureFor(list[0]));
           const l = imageUrl(list[0], 'Logo');

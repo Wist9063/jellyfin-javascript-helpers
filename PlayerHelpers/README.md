@@ -36,4 +36,5 @@ Restyles Jellyfin's own "up next" popup as a card in the bottom-right corner, wi
 | `POS_RIGHT` / `POS_BOTTOM` | `3vw` / `4vh` | Distance from the corner (px, vw or vh) |
 | `CARD_WIDTH` | `360px` | Card width |
 | `GAP_PX` | 12 | Space above whatever it moves up for |
+| `RETRY_MS` | 10000 | Wait before looking up the next episode again after a failure |
 | `LIFT_OVER` | controls, skip buttons | What it moves up for |

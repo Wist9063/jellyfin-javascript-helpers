@@ -22,7 +22,7 @@ Injected scripts run with the access of whoever is signed in, admins included. O
 
 ## JF_Base.js
 
-Listens to Jellyfin's playback reports once and shares what's playing with the scripts that need it: the item, position, tracks and how it's being played. It also finds this browser's own session, so play commands never reach another device.
+Listens to Jellyfin's playback reports once and shares what's playing with the scripts that need it: the item, position, tracks and how it's being played. It also finds this browser's own session, so play commands never reach another device. The helpers those scripts have in common live here too.
 
 `PingStat.js`, `MovieBar.js` and `NotiBell.js` work without it.
 

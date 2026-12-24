@@ -7,7 +7,7 @@
   // ---- Settings ----
   const TYPES = ['Movie', 'Episode'];   // add 'MusicAlbum' or 'Audio' to include music
   const FETCH_LIMIT = 200;              // newest items to look at (a bigger import hides older items)
-  const SHOW_LIMIT = 15;                // rows in the list (after grouping episodes)
+  const SHOW_LIMIT = 15;                // rows in the list (after grouping episodes); unseen ones always show
   const REFRESH_MIN = 10;               // check for new things every N minutes
   const FIRST_RUN_DAYS = 2;             // on first use, count the last N days as new
   const TEXT = {
@@ -15,7 +15,9 @@
     markSeen: 'Mark all seen',
     empty: 'Nothing new yet.',
     failed: 'Could not load recent additions.',
-    episodes: ' new episodes',
+    newEpisode: ' new episode',
+    newEpisodes: ' new episodes',
+    episodes: ' episodes',        // when you have seen them all
     bell: 'Recently added'
   };
   const LOG = '[nfx-bell]';
@@ -96,10 +98,12 @@
       color: var(--jf-palette-text-primary, #fff);
       border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0.5em;
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); overflow: hidden;
-      opacity: 0; transform: translateY(-6px); pointer-events: none;
-      transition: opacity 0.15s ease, transform 0.15s ease;
+      opacity: 0; transform: translateY(-6px); pointer-events: none; visibility: hidden;
+      transition: opacity 0.15s ease, transform 0.15s ease, visibility 0s linear 0.15s;
     }
-    #nfx-bell-panel.show { opacity: 1; transform: none; pointer-events: auto; }
+    #nfx-bell-panel.show {
+      opacity: 1; transform: none; pointer-events: auto; visibility: visible; transition-delay: 0s;
+    }
     #nfx-bell-panel .nfx-bell-head {
       display: flex; align-items: center; justify-content: space-between; gap: 1em;
       padding: 0.8em 1em; border-bottom: 1px solid rgba(255, 255, 255, 0.08);
@@ -218,7 +222,8 @@
       }
     });
     out.sort(function (a, b) { return b.added - a.added; });
-    return out.slice(0, SHOW_LIMIT);
+    const seen = lastSeen();
+    return out.filter(function (r, i) { return i < SHOW_LIMIT || r.added > seen; });
   }
 
   function fetchRecent(force) {
@@ -231,7 +236,7 @@
       .then(function () {
         return a.getItems(userId, {
           SortBy: 'DateCreated', SortOrder: 'Descending', Recursive: true,
-          IncludeItemTypes: TYPES.join(','), Limit: FETCH_LIMIT, IsVirtualItem: false,
+          IncludeItemTypes: TYPES.join(','), Limit: FETCH_LIMIT, ExcludeLocationTypes: 'Virtual',
           Fields: 'DateCreated', EnableTotalRecordCount: false,
           ImageTypeLimit: 1, EnableImageTypes: 'Primary'
         });
@@ -257,11 +262,15 @@
     return loading;
   }
 
+  function newEpisodes(r, seen) {
+    return r.episodes.filter(function (e) { return (Date.parse(e.DateCreated) || 0) > seen; }).length;
+  }
+
   function newCount() {
     const seen = lastSeen();
     let n = 0;
     rows.forEach(function (r) {
-      if (r.kind === 'show') r.episodes.forEach(function (e) { if ((Date.parse(e.DateCreated) || 0) > seen) n++; });
+      if (r.kind === 'show') n += newEpisodes(r, seen);
       else if (r.added > seen) n++;
     });
     return n;
@@ -417,7 +426,8 @@
           const code = hasCode ? 'S' + e.ParentIndexNumber + ':E' + e.IndexNumber + ' ' : '';
           sub = code + (e.Name || '');
         } else {
-          sub = r.episodes.length + TEXT.episodes;
+          const n = newEpisodes(r, seen);
+          sub = n ? n + (n === 1 ? TEXT.newEpisode : TEXT.newEpisodes) : r.episodes.length + TEXT.episodes;
         }
       } else {
         sub = [r.year ? String(r.year) : '', r.type === 'Movie' ? '' : r.type].filter(Boolean).join(' ');
@@ -443,7 +453,8 @@
   function closePanel() {
     if (!open) return;
     open = false;
-    if (panel) panel.classList.remove('show');
+    panel.classList.remove('show');
+    if (panel.contains(document.activeElement)) document.activeElement.blur();
     markSeen();
   }
 
