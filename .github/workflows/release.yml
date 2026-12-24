@@ -1,0 +1,33 @@
+# Pushing a version tag creates a release with ready-made script links.
+name: Release
+on:
+  push:
+    tags: ['*.*.*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci
+      - run: npm test
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=$(git ls-files '*.js' ':!test')
+          {
+            echo 'All scripts in one link, for **Script URL** in the JavaScript Injector plugin:'
+            echo '```'
+            echo "https://cdn.jsdelivr.net/combine/$(sed "s|^|gh/$GITHUB_REPOSITORY@$GITHUB_REF_NAME/|" <<< "$files" | paste -sd,)"
+            echo '```'
+            echo 'Or one link per script (`JF_Base.js` is required by PlayerHelpers, Buffer and Network):'
+            echo '```'
+            sed "s|^|https://cdn.jsdelivr.net/gh/$GITHUB_REPOSITORY@$GITHUB_REF_NAME/|" <<< "$files"
+            echo '```'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
