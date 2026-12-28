@@ -30,11 +30,6 @@ Instead of pasting, you can load everything from one minified file:
 
 To leave a script out, use the separate links from the release instead, one entry per script, with `JF_Base.js` if they need it. To update, replace the link with the one from the newer release. Settings can't be changed this way: paste the script instead, or edit it in a fork.
 
-
-```sh
-git tag 1.0.1 && git push origin 1.0.1
-```
-
 ## JF_Base.js
 
 Listens to Jellyfin's playback reports once and shares what's playing with the scripts that need it: the item, position, tracks and how it's being played. It also finds this browser's own session, so play commands never reach another device. The helpers those scripts have in common live here too.
