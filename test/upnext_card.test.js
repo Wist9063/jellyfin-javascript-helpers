@@ -79,6 +79,14 @@ test("shows Jellyfin's own title when the lookup fails", async t => {
   assert.equal(p.$('.nfx-un-title').textContent, '1x2 - Two');
 });
 
+test("trusts Jellyfin's title when something else is next, as in a shuffled playlist", async t => {
+  const p = await start(t);
+  p.$('.upNextDialog-title').textContent = '4x7 - Other';
+  p.dialog.classList.remove('hide');
+  await p.advance(250);
+  assert.equal(p.$('.nfx-un-title').textContent, '4x7 - Other');
+});
+
 test('the hidden card can not skip another episode', async t => {
   const p = await start(t);
   let skips = 0;

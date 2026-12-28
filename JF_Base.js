@@ -11,9 +11,9 @@
     if (window.nfxDebugOn) return true;
     try { return localStorage.getItem('nfxDebug') === '1'; } catch (e) { return false; }
   }
-  function logger(prefix, always) {
+  function logger(prefix) {
     return function () {
-      if (!always && !debugOn()) return;
+      if (!debugOn()) return;
       console.log.apply(console, [prefix].concat(Array.prototype.slice.call(arguments)));
     };
   }
@@ -32,8 +32,35 @@
       try { out[name] = reg.scripts[name].check(); }
       catch (e) { out[name] = { error: String(e && e.message || e) }; }
     });
+    Object.keys(window.nfxSettings || {}).forEach(function (name) {
+      if (!reg.scripts[name]) console.warn('[nfx] nfxSettings.' + name + ' matches no installed script');
+    });
     if (console.table) console.table(out); else console.log(out);
     return out;
+  };
+  reg.settings = function (name, log, defaults) {
+    function kind(v) { return v === null ? 'null' : Array.isArray(v) ? 'list' : typeof v; }
+    function merge(base, given, path) {
+      const out = Object.assign({}, base);
+      Object.keys(given).forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(base, k)) {
+          console.warn(log, 'unknown setting: ' + path + k);
+          return;
+        }
+        const want = kind(base[k]);
+        if (want !== 'null' && kind(given[k]) !== want) {
+          console.warn(log, 'ignored setting ' + path + k + ': expected ' + want + ', got ' + kind(given[k]));
+          return;
+        }
+        out[k] = want === 'object' ? merge(base[k], given[k], path + k + '.') : given[k];
+      });
+      return out;
+    }
+    const mine = window.nfxSettings ? window.nfxSettings[name] : undefined;
+    if (mine !== undefined && kind(mine) !== 'object') {
+      console.warn(log, 'ignored nfxSettings.' + name + ': expected object, got ' + kind(mine));
+    }
+    return merge(defaults, kind(mine) === 'object' ? mine : {}, '');
   };
 
   const state = {
@@ -424,7 +451,7 @@
   }
 
   reg.base = {
-    version: 4,
+    version: 5,
     state: snapshot,
     itemPromise: itemPromise,
     position: position,

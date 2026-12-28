@@ -9,6 +9,7 @@ const PLAYER = '<div class="videoPlayerContainer"><video class="htmlvideoplayer"
 async function start(t, api) {
   const plays = [];
   const episodes = ['e1', 'e2'].map(Id => ({ Id, Name: Id, Type: 'Episode', SeriesId: 's', SeasonId: 'n', UserData: {} }));
+  episodes[1].UserData.PlaybackPositionTicks = 7e9;
   const page = load(t, ['JF_Base.js', 'PlayerHelpers/Episode_Panel.js'], {
     getCurrentUserId: () => 'u',
     deviceId: () => 'd',
@@ -48,6 +49,7 @@ test('Enter on the watched button does not play the episode; Enter on the row do
   assert.equal(p.plays[0][0], 'sid');
   assert.equal(p.plays[0][1].ItemIds, 'e2');
   assert.equal(p.plays[0][1].PlayCommand, 'PlayNow');
+  assert.equal(p.plays[0][1].StartPositionTicks, 7e9);
 });
 
 test('never plays on another device', async t => {
@@ -155,4 +157,82 @@ test('the open panel follows to another show', async t => {
   assert.deepEqual([...p.document.querySelectorAll('option')].map(o => o.textContent), ['B season 1', 'B season 2']);
   assert.equal($('.nfx-eps-seasons').value, 'B1');
   assert.equal($('.nfx-eps-name').textContent, 'b');
+});
+
+for (const late of ['the list', 'the mark']) {
+  test('a watched mark survives an older list, when ' + late + ' is answered last', async t => {
+    let played = false;                             // what the server has saved
+    let hold = false;
+    const waiting = {};
+    const list = () => ({ Items: ['e1', 'e2'].map(Id =>
+      ({ Id, Name: Id, Type: 'Episode', SeriesId: 's', SeasonId: 'n', UserData: { Played: Id === 'e2' && played } })) });
+    const p = await start(t, {
+      getJSON: url => {
+        if (/Seasons/.test(url)) return Promise.resolve({ Items: [{ Id: 'n', Name: 'Season 1' }] });
+        const answer = list();
+        if (!hold) return Promise.resolve(answer);
+        hold = false;
+        return new Promise(done => { waiting['the list'] = () => done(answer); });
+      },
+      markPlayed: () => new Promise(done => { waiting['the mark'] = () => { played = true; done(); }; })
+    });
+    await p.open();
+    p.button().click();                             // close, then open again with a slow server
+    hold = true;
+    await p.open();
+    p.mark().click();
+    await p.advance(0);
+    for (const name of ['the list', 'the mark'].sort(a => (a === late ? 1 : -1))) {
+      waiting[name]();
+      await p.advance(0);
+    }
+    assert.ok(p.mark().classList.contains('is-played'));
+  });
+}
+
+test('a failed load is not shown as an empty season', async t => {
+  const p = await start(t, {
+    getJSON: async url => {
+      if (/Seasons/.test(url)) return { Items: [{ Id: 'n', Name: 'Season 1' }] };
+      throw new Error('offline');
+    }
+  });
+  await p.open();
+  assert.equal(p.document.querySelector('.nfx-eps-list').textContent, 'Could not load episodes.');
+});
+
+const withE2 = UserData => ({
+  getJSON: async url => ({ Items: /Seasons/.test(url) ? [{ Id: 'n', Name: 'Season 1' }]
+    : ['e1', 'e2'].map(Id => ({ Id, Name: Id, Type: 'Episode', SeriesId: 's', SeasonId: 'n', UserData: Id === 'e2' ? UserData : {} })) })
+});
+
+test('the watched button on a watched episode marks it unwatched', async t => {
+  const sent = [];
+  const p = await start(t, {
+    ...withE2({ Played: true }),
+    markPlayed: async (user, id) => { sent.push(['played', user, id]); },
+    markUnplayed: async (user, id) => { sent.push(['unplayed', user, id]); }
+  });
+  await p.open();
+  p.mark().click();
+  await p.advance(0);
+  assert.deepEqual(sent, [['unplayed', 'u', 'e2']]);
+  assert.ok(!p.mark().classList.contains('is-played'));
+});
+
+test('a watched episode starts from the beginning', async t => {
+  const p = await start(t, withE2({ Played: true, PlaybackPositionTicks: 7e9 }));
+  await p.open();
+  p.row().click();
+  await p.advance(0);
+  assert.deepEqual({ ...p.plays[0][1] }, { ItemIds: 'e2', PlayCommand: 'PlayNow' });
+});
+
+test('does not say loading forever when no season is known', async t => {
+  const p = await start(t, {
+    getItem: async (u, Id) => ({ Id, Type: 'Episode', SeriesId: 's' }),
+    getJSON: async () => { throw new Error('offline'); }
+  });
+  await p.open();
+  assert.equal(p.document.querySelector('.nfx-eps-list').textContent, 'Could not load episodes.');
 });

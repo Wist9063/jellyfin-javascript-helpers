@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 4)) {
+  if (!base || !(base.version >= 5)) {
     if (tries === 50) console.error('[nfx-buffer] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -11,21 +11,26 @@
   window.__nfxBufferLoaded = true;
 
   // ---- Settings ----
-  const UPDATE_MS = 1000;       // how often the row refreshes while the panel is open
-  const GOOD_S = 10;            // green at or above this many seconds ahead
-  const OK_S = 4;               // yellow at or above this, red below
-  const COLORS = { good: '#4ade80', ok: '#fbbf24', bad: '#f87171' };
-  const LABEL = 'Buffer';
-  // Where the row goes: right after the first of these rows that exists...
-  const FOLLOW = ['.nfx-ping-row'];
-  // ...otherwise in the first of these sections that's showing
-  const SECTIONS = [/direct stream/i, /transcod/i, /playback/i];
-  const AT_TOP = true;          // true = right under the section title, false = end of the section
+  const DEFAULTS = {
+    UPDATE_MS: 1000,       // how often the row refreshes while the panel is open
+    GOOD_S: 10,            // green at or above this many seconds ahead
+    OK_S: 4,               // yellow at or above this, red below
+    COLORS: { good: '#4ade80', ok: '#fbbf24', bad: '#f87171' },
+    LABEL: 'Buffer',
+    // Where the row goes: right after the first of these rows that exists...
+    FOLLOW: ['.nfx-ping-row'],
+    // ...otherwise in the first of these sections that's showing
+    SECTIONS: [/direct stream/i, /transcod/i, /playback/i],
+    AT_TOP: true          // true = right under the section title, false = end of the section
+  };
   const ROW_CLASS = 'nfx-buffer-row';
   const LOG = '[nfx-buffer]';
-  const DEBUG = false;
 
-  const dbg = base.logger(LOG, DEBUG);
+  const {
+    UPDATE_MS, GOOD_S, OK_S, COLORS, LABEL, FOLLOW, SECTIONS, AT_TOP
+  } = window.nfx.settings('buffer', LOG, DEFAULTS);
+
+  const dbg = base.logger(LOG);
 
   let stalls = 0;
   let playedOnce = false;

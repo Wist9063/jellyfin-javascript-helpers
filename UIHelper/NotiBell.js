@@ -5,28 +5,29 @@
   window.__nfxBellLoaded = true;
 
   // ---- Settings ----
-  const TYPES = ['Movie', 'Episode'];   // add 'MusicAlbum' or 'Audio' to include music
-  const FETCH_LIMIT = 200;              // newest items to look at (a bigger import hides older items)
-  const SHOW_LIMIT = 15;                // rows in the list (after grouping episodes); unseen ones always show
-  const REFRESH_MIN = 10;               // check for new things every N minutes
-  const FIRST_RUN_DAYS = 2;             // on first use, count the last N days as new
-  const TEXT = {
-    title: 'Recently added',
-    markSeen: 'Mark all seen',
-    empty: 'Nothing new yet.',
-    failed: 'Could not load recent additions.',
-    newEpisode: ' new episode',
-    newEpisodes: ' new episodes',
-    episodes: ' episodes',        // when you have seen them all
-    bell: 'Recently added'
+  const DEFAULTS = {
+    TYPES: ['Movie', 'Episode'],   // add 'MusicAlbum' or 'Audio' to include music
+    FETCH_LIMIT: 200,              // newest items to look at (a bigger import hides older items)
+    SHOW_LIMIT: 15,                // rows in the list (after grouping episodes); unseen ones always show
+    REFRESH_MIN: 10,               // check for new things every N minutes; 0 = only when opened or reloaded
+    FIRST_RUN_DAYS: 2,             // on first use, count the last N days as new
+    TEXT: {
+      title: 'Recently added',
+      markSeen: 'Mark all seen',
+      empty: 'Nothing new yet.',
+      failed: 'Could not load recent additions.',
+      newEpisode: ' new episode',
+      newEpisodes: ' new episodes',
+      episodes: ' episodes',        // when you have seen them all
+      bell: 'Recently added'
+    }
   };
   const LOG = '[nfx-bell]';
-  const DEBUG = false;
 
   const reg = (window.nfx = window.nfx || {});
   reg.scripts = reg.scripts || {};
   function debugOn() {
-    if (DEBUG || window.nfxDebugOn) return true;
+    if (window.nfxDebugOn) return true;
     try { return localStorage.getItem('nfxDebug') === '1'; } catch (e) { return false; }
   }
   function dbg() {
@@ -48,6 +49,34 @@
     if (console.table) console.table(out); else console.log(out);
     return out;
   };
+  reg.settings = reg.settings || function (name, log, defaults) {
+    function kind(v) { return v === null ? 'null' : Array.isArray(v) ? 'list' : typeof v; }
+    function merge(base, given, path) {
+      const out = Object.assign({}, base);
+      Object.keys(given).forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(base, k)) {
+          console.warn(log, 'unknown setting: ' + path + k);
+          return;
+        }
+        const want = kind(base[k]);
+        if (want !== 'null' && kind(given[k]) !== want) {
+          console.warn(log, 'ignored setting ' + path + k + ': expected ' + want + ', got ' + kind(given[k]));
+          return;
+        }
+        out[k] = want === 'object' ? merge(base[k], given[k], path + k + '.') : given[k];
+      });
+      return out;
+    }
+    const mine = window.nfxSettings ? window.nfxSettings[name] : undefined;
+    if (mine !== undefined && kind(mine) !== 'object') {
+      console.warn(log, 'ignored nfxSettings.' + name + ': expected object, got ' + kind(mine));
+    }
+    return merge(defaults, kind(mine) === 'object' ? mine : {}, '');
+  };
+
+  const {
+    TYPES, FETCH_LIMIT, SHOW_LIMIT, REFRESH_MIN, FIRST_RUN_DAYS, TEXT
+  } = reg.settings('bell', LOG, DEFAULTS);
 
   let rows = [];
   let lastFetch = 0;
@@ -196,11 +225,16 @@
     return api().getImageUrl(id, { type: 'Primary', maxHeight: 180, tag: tag });
   }
 
+  function addedAt(it) {
+    const t = Date.parse(it.DateCreated) || 0;
+    return t > Date.now() + 864e5 ? 0 : t;
+  }
+
   function group(items) {
     const byShow = {};
     const out = [];
     items.forEach(function (it) {
-      const added = Date.parse(it.DateCreated) || 0;
+      const added = addedAt(it);
       if (it.Type === 'Episode' && it.SeriesId) {
         let g = byShow[it.SeriesId];
         if (!g) {
@@ -263,7 +297,7 @@
   }
 
   function newEpisodes(r, seen) {
-    return r.episodes.filter(function (e) { return (Date.parse(e.DateCreated) || 0) > seen; }).length;
+    return r.episodes.filter(function (e) { return addedAt(e) > seen; }).length;
   }
 
   function newCount() {
@@ -432,7 +466,7 @@
       } else {
         sub = [r.year ? String(r.year) : '', r.type === 'Movie' ? '' : r.type].filter(Boolean).join(' ');
       }
-      meta.appendChild(el('div', 'nfx-bell-sub', [sub, timeAgo(r.added)].filter(Boolean).join(' \u00B7 ')));
+      meta.appendChild(el('div', 'nfx-bell-sub', [sub, r.added ? timeAgo(r.added) : ''].filter(Boolean).join(' \u00B7 ')));
       row.appendChild(meta);
       if (r.added > seen) row.appendChild(el('span', 'nfx-bell-dot'));
       row.addEventListener('click', function (e) { e.stopPropagation(); openItem(r); });
@@ -466,7 +500,12 @@
   document.addEventListener('viewshow', function () { if (open) closePanel(); });
 
   setInterval(injectBell, 1000);
-  setInterval(function () { if (userId && !open) fetchRecent(true); }, REFRESH_MIN * 60e3);
+  if (REFRESH_MIN > 0) {
+    const every = Math.min(REFRESH_MIN, 1440) * 60e3;
+    const refresh = function () { if (userId && !open && !document.hidden) fetchRecent(true); };
+    setInterval(refresh, every);
+    document.addEventListener('visibilitychange', function () { if (Date.now() - lastFetch >= every) refresh(); });
+  }
   injectBell();
 
   reg.scripts.bell = {

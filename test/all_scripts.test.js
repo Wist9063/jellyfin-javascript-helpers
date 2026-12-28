@@ -47,7 +47,7 @@ for (const file of NEEDS_BASE) {
       const errors = [];
       const page = load(t, [file, file], undefined, '', window => {
         window.console.error = m => errors.push(m);
-        if (old) window.nfx = { scripts: {}, base: { version: 3 } };
+        if (old) window.nfx = { scripts: {}, base: { version: 4 } };
       });
       await page.advance(20e3);
       assert.equal(errors.length, 2);             // one per pasted copy, not one per try

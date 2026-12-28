@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 4)) {
+  if (!base || !(base.version >= 5)) {
     if (tries === 50) console.error('[nfx-pause] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -11,24 +11,30 @@
   window.__nfxPauseLoaded = true;
 
   // ---- Settings ----
-  const DELAY_MS = 5000;           // idle time before the screen appears
-  const MOVE_THRESHOLD_PX = 10;    // mouse movement smaller than this is ignored
-  const CLOCK_REFRESH_MS = 30000;  // how often "Ends at" updates while paused
-  const LABEL = "You're watching";
-  const PAUSED_TEXT = 'Paused';
-  const ENDS_AT_TEXT = 'Ends at';
-  const DOT = '\u2022';            // separator dot ('\u00B7' = smaller dot)
-  const MAX_GENRES = 3;
-  const PROGRESS_COLOR = null;     // null = match your theme's progress bars, or e.g. '#e50914'
-  const SHOW = {                   // turn individual pieces on or off
-    tagline: true,                 // tagline under the title (mostly movies)
-    ratings: true,                 // star rating + critic score
-    genres: true,                  // genre line
-    progress: true,                // progress bar next to time left / ends at
-    tracks: true                   // audio + subtitles in use (bottom left)
+  const DEFAULTS = {
+    DELAY_MS: 5000,           // idle time before the screen appears
+    MOVE_THRESHOLD_PX: 10,    // mouse movement smaller than this is ignored
+    CLOCK_REFRESH_MS: 30000,  // how often "Ends at" updates while paused
+    LABEL: "You're watching",
+    PAUSED_TEXT: 'Paused',
+    ENDS_AT_TEXT: 'Ends at',
+    DOT: '\u2022',            // separator dot ('\u00B7' = smaller dot)
+    MAX_GENRES: 3,
+    PROGRESS_COLOR: null,     // null = match your theme's progress bars, or e.g. '#e50914'
+    SHOW: {                   // turn individual pieces on or off
+      tagline: true,                 // tagline under the title (mostly movies)
+      ratings: true,                 // star rating + critic score
+      genres: true,                  // genre line
+      progress: true,                // progress bar next to time left / ends at
+      tracks: true                   // audio + subtitles in use (bottom left)
+    }
   };
   const LOG = '[nfx-pause]';
-  const DEBUG = false;
+
+  const {
+    DELAY_MS, MOVE_THRESHOLD_PX, CLOCK_REFRESH_MS, LABEL, PAUSED_TEXT, ENDS_AT_TEXT, DOT,
+    MAX_GENRES, PROGRESS_COLOR, SHOW
+  } = window.nfx.settings('pause', LOG, DEFAULTS);
 
   let timer = null;
   let clockTimer = null;
@@ -153,7 +159,7 @@
   `;
   document.head.appendChild(style);
 
-  const dbg = base.logger(LOG, DEBUG);
+  const dbg = base.logger(LOG);
   const { el, isMainVideo, overlayHost, applyThemeFont } = base;
 
   function iconChip(svg, text, cls) {
@@ -445,7 +451,7 @@
 
   function arm() {
     clearTimeout(timer);
-    timer = setTimeout(function () { timer = null; show(); }, DELAY_MS);
+    timer = setTimeout(function () { timer = null; show(); }, Math.min(DELAY_MS, 864e5));
   }
 
   function onActivity() {

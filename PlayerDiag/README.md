@@ -14,13 +14,15 @@ Green is good, yellow is getting tight, red means trouble.
 
 ## Settings
 
+Put these in the `ping`, `buffer` or `network` section of [`window.nfxSettings`](../README.md#change-settings).
+
 | Script | Setting | Default | Meaning |
 |---|---|---|---|
-| Ping | `PING_EVERY_MS` | 2000 | Time between pings |
+| Ping | `PING_EVERY_MS` | 2000 | Time between pings (at least 250) |
 | Ping | `TIMEOUT_MS` | 5000 | Slower than this shows "no response" |
 | Ping | `SAMPLES` | 10 | Pings in the average |
 | Ping | `GOOD_MS` / `OK_MS` | 50 / 150 | Green up to / yellow up to |
-| Ping | `AFTER_ROW` | `null` | Put the row under a specific row instead, e.g. `/^player:?$/i` |
+| Ping | `AFTER_ROW` | `null` | Put the row under a specific row instead, e.g. `'player'` or `/^player:?$/i` |
 | Buffer | `GOOD_S` / `OK_S` | 10 / 4 | Green from / yellow from, in seconds |
 | Network | `SAMPLES` | 8 | Video chunks in the average |
 | Network | `MIN_BYTES` | 200000 | Ignore smaller downloads |

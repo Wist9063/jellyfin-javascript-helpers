@@ -5,35 +5,36 @@
   window.__nfxBillboardLoaded = true;
 
   // ---- Settings ----
-  const TYPES = ['Movie', 'Series'];    // what can be featured
-  const SLIDES = 6;                     // how many titles to rotate through (1 = no rotation)
-  const SECONDS = 10;                   // time on each title
-  const UNWATCHED_ONLY = true;          // skip movies/shows you've finished
-  const MIN_RATING = 0;                 // only titles rated at least this (e.g. 6.5); 0 = any
-  const PREFER_LOGOS = true;            // pick titles that have a logo image first
-  const RESHUFFLE_MIN = 30;             // keep the same picks for this long when you come back to Home
-  const TEXT = {
-    region: 'Featured',
-    movie: 'Film',
-    series: 'Series',
-    play: 'Play',
-    resume: 'Resume',
-    info: 'More Info',
-    left: ' left',
-    season: ' Season',
-    seasons: ' Seasons',
-    show: 'Show ',
-    of: ' of '
+  const DEFAULTS = {
+    TYPES: ['Movie', 'Series'],    // what can be featured
+    SLIDES: 6,                     // how many titles to rotate through (1 = no rotation)
+    SECONDS: 10,                   // time on each title (0 = no rotation)
+    UNWATCHED_ONLY: true,          // skip movies/shows you've finished
+    MIN_RATING: 0,                 // only titles rated at least this (e.g. 6.5); 0 = any
+    PREFER_LOGOS: true,            // pick titles that have a logo image first
+    RESHUFFLE_MIN: 30,             // keep the same picks for this long when you come back to Home
+    TEXT: {
+      region: 'Featured',
+      movie: 'Film',
+      series: 'Series',
+      play: 'Play',
+      resume: 'Resume',
+      info: 'More Info',
+      left: ' left',
+      season: ' Season',
+      seasons: ' Seasons',
+      show: 'Show ',
+      of: ' of '
+    }
   };
   // With Data Saver on (phones on cellular), only one title is shown and nothing is preloaded.
   const SAVE_DATA = !!(navigator.connection && navigator.connection.saveData);
   const LOG = '[nfx-billboard]';
-  const DEBUG = false;
 
   const reg = (window.nfx = window.nfx || {});
   reg.scripts = reg.scripts || {};
   function debugOn() {
-    if (DEBUG || window.nfxDebugOn) return true;
+    if (window.nfxDebugOn) return true;
     try { return localStorage.getItem('nfxDebug') === '1'; } catch (e) { return false; }
   }
   function dbg() {
@@ -55,6 +56,35 @@
     if (console.table) console.table(out); else console.log(out);
     return out;
   };
+  reg.settings = reg.settings || function (name, log, defaults) {
+    function kind(v) { return v === null ? 'null' : Array.isArray(v) ? 'list' : typeof v; }
+    function merge(base, given, path) {
+      const out = Object.assign({}, base);
+      Object.keys(given).forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(base, k)) {
+          console.warn(log, 'unknown setting: ' + path + k);
+          return;
+        }
+        const want = kind(base[k]);
+        if (want !== 'null' && kind(given[k]) !== want) {
+          console.warn(log, 'ignored setting ' + path + k + ': expected ' + want + ', got ' + kind(given[k]));
+          return;
+        }
+        out[k] = want === 'object' ? merge(base[k], given[k], path + k + '.') : given[k];
+      });
+      return out;
+    }
+    const mine = window.nfxSettings ? window.nfxSettings[name] : undefined;
+    if (mine !== undefined && kind(mine) !== 'object') {
+      console.warn(log, 'ignored nfxSettings.' + name + ': expected object, got ' + kind(mine));
+    }
+    return merge(defaults, kind(mine) === 'object' ? mine : {}, '');
+  };
+
+  const {
+    TYPES, SLIDES, SECONDS, UNWATCHED_ONLY, MIN_RATING, PREFER_LOGOS, RESHUFFLE_MIN, TEXT
+  } = reg.settings('billboard', LOG, DEFAULTS);
+  const SLIDE_MS = Math.min(SECONDS, 86400) * 1000;
 
   const PLAY_PATH = 'M8 5v14l11-7z';
   const INFO_PATH = 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 ' +
@@ -349,7 +379,11 @@
   function prefetchNext(uid) {
     if (userId() !== uid) return;
     randomPicks(uid).then(function (list) {
-      if (!list.length || userId() !== uid) return;
+      if (userId() !== uid) return;
+      if (!list.length) {
+        try { localStorage.removeItem(savedKey(uid)); } catch (e) { /* private mode */ }
+        return;
+      }
       writeSaved(uid, list);
       dbg('next visit will show', list.map(function (it) { return it.Name; }));
       if (!SAVE_DATA) { preload(pictureFor(list[0])); preload(imageUrl(list[0], 'Logo')); }
@@ -421,7 +455,7 @@
       '    <button type="button" class="nfx-bb-btn nfx-bb-play itemAction" data-action="resume">' +
              icon(PLAY_PATH) + '<span></span></button>' +
       '    <button type="button" class="nfx-bb-btn nfx-bb-more itemAction" data-action="link">' +
-             icon(INFO_PATH) + '<span>' + TEXT.info + '</span></button>' +
+             icon(INFO_PATH) + '<span>' + attr(TEXT.info) + '</span></button>' +
       '  </div>' +
       '</div>' +
       '<div class="nfx-bb-side"><div class="nfx-bb-dots"></div><div class="nfx-bb-rating"></div></div>';
@@ -475,7 +509,7 @@
     }
     box.innerHTML = html;
     if (keep && index >= 0) {
-      const spent = SECONDS * 1000 - remaining + (timer ? Date.now() - slideStarted : 0);
+      const spent = SLIDE_MS - remaining + (timer ? Date.now() - slideStarted : 0);
       box.querySelectorAll('.nfx-bb-dot').forEach(function (d, n) {
         d.classList.toggle('done', n < index);
         if (n === index) {
@@ -690,7 +724,7 @@
   function show(i) {
     if (!root || !picks.length || switching) return;
     i = ((i % picks.length) + picks.length) % picks.length;
-    if (i === index && root.querySelector('.nfx-bb-pic.on')) { schedule(SECONDS * 1000); return; }
+    if (i === index && root.querySelector('.nfx-bb-pic.on')) { schedule(SLIDE_MS); return; }
     const board = root;
     let item = picks[i];
     const src = pictureFor(item);
@@ -733,7 +767,7 @@
           d.classList.toggle('on', n === i);
           if (n === i) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current');
         });
-        schedule(SECONDS * 1000);
+        schedule(SLIDE_MS);
         if (item.Type === 'Series' && r[1] === null) {
           loadNextUp(item).then(function (ep) { if (ep && root === board && index === i) fillInfo(item, ep); });
         }
@@ -752,7 +786,7 @@
     timer = null;
     remaining = ms;
     slideStarted = Date.now();
-    if (picks.length < 2) return;
+    if (picks.length < 2 || !(SECONDS > 0)) return;
     if (isPaused()) return;
     timer = setTimeout(function () { show(index + 1); }, ms);
   }
@@ -776,7 +810,7 @@
     if (p && !was) {
       if (timer) { remaining = Math.max(0, remaining - (Date.now() - slideStarted)); clearTimeout(timer); timer = null; }
     } else if (!p && was) {
-      if (!switching && picks.length > 1) {
+      if (!switching && picks.length > 1 && SECONDS > 0) {
         slideStarted = Date.now();
         timer = setTimeout(function () { show(index + 1); }, Math.max(400, remaining));
       }

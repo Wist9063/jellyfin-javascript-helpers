@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 4)) {
+  if (!base || !(base.version >= 5)) {
     if (tries === 50) console.error('[nfx-network] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -11,23 +11,28 @@
   window.__nfxNetworkLoaded = true;
 
   // ---- Settings ----
-  const UPDATE_MS = 1000;       // how often the row refreshes while the panel is open
-  const SAMPLES = 8;            // how many recent video chunks the speed is averaged over
-  const MIN_BYTES = 200000;     // ignore tiny downloads (too short to time accurately)
-  const GOOD_RATIO = 2;         // green at or above 2x the stream's bitrate
-  const OK_RATIO = 1.2;         // yellow at or above 1.2x, red below
-  const COLORS = { good: '#4ade80', ok: '#fbbf24', bad: '#f87171' };
-  const LABEL = 'Network';
-  // Where the row goes: right after the first of these rows that exists...
-  const FOLLOW = ['.nfx-buffer-row', '.nfx-ping-row'];
-  // ...otherwise in the first of these sections that's showing
-  const SECTIONS = [/direct stream/i, /transcod/i, /playback/i];
-  const AT_TOP = true;          // true = right under the section title, false = end of the section
+  const DEFAULTS = {
+    UPDATE_MS: 1000,       // how often the row refreshes while the panel is open
+    SAMPLES: 8,            // how many recent video chunks the speed is averaged over
+    MIN_BYTES: 200000,     // ignore tiny downloads (too short to time accurately)
+    GOOD_RATIO: 2,         // green at or above 2x the stream's bitrate
+    OK_RATIO: 1.2,         // yellow at or above 1.2x, red below
+    COLORS: { good: '#4ade80', ok: '#fbbf24', bad: '#f87171' },
+    LABEL: 'Network',
+    // Where the row goes: right after the first of these rows that exists...
+    FOLLOW: ['.nfx-buffer-row', '.nfx-ping-row'],
+    // ...otherwise in the first of these sections that's showing
+    SECTIONS: [/direct stream/i, /transcod/i, /playback/i],
+    AT_TOP: true          // true = right under the section title, false = end of the section
+  };
   const ROW_CLASS = 'nfx-network-row';
   const LOG = '[nfx-network]';
-  const DEBUG = false;
 
-  const dbg = base.logger(LOG, DEBUG);
+  const {
+    UPDATE_MS, SAMPLES, MIN_BYTES, GOOD_RATIO, OK_RATIO, COLORS, LABEL, FOLLOW, SECTIONS, AT_TOP
+  } = window.nfx.settings('network', LOG, DEFAULTS);
+
+  const dbg = base.logger(LOG);
 
   let samples = [];
   let videoStart = 0;

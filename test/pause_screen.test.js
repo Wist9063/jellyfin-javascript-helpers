@@ -37,6 +37,24 @@ test('appears after 5 idle seconds and says what is left', async t => {
   assert.match(p.screen().textContent, /50 min left/);
 });
 
+test('names the audio and subtitles in use', async t => {
+  const stream = (Type, Index, DisplayTitle) => ({ Type, Index, DisplayTitle });
+  const p = await start(t, async () => ({ ...MOVIE, MediaSources: [
+    { Id: 'other', MediaStreams: [stream('Audio', 6, 'Wrong file')] },
+    { Id: 'src', DefaultAudioStreamIndex: 5, MediaStreams: [stream('Video', 4, 'Video'), stream('Audio', 5, 'First audio'),
+      stream('Audio', 6, 'Second audio - Default'), stream('Subtitle', 7, 'First subs'), stream('Subtitle', 8, 'Second subs')] }
+  ] }));
+  const tracks = async info => {
+    p.window.ApiClient.reportPlaybackStart({ ItemId: 'm', MediaSourceId: 'src', ...info });
+    p.fire('pause');
+    await p.advance(5100);
+    return p.screen().querySelector('.nfx-tracks').textContent;
+  };
+  assert.equal(await tracks({}), 'First audio');
+  assert.equal(await tracks({ AudioStreamIndex: 6, SubtitleStreamIndex: 8 }), 'Second audio \u2022 Second subs');
+  assert.equal(await tracks({ SubtitleStreamIndex: -1 }), 'Second audio');
+});
+
 test('real activity hides it, tiny movement does not', async t => {
   const p = await start(t);
   p.fire('pause');

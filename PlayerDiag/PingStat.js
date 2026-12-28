@@ -5,27 +5,28 @@
   window.__nfxPingLoaded = true;
 
   // ---- Settings ----
-  const PING_EVERY_MS = 2000;   // time between pings while the panel is open
-  const TIMEOUT_MS = 5000;      // a ping slower than this counts as no response
-  const SAMPLES = 10;           // how many recent pings the average uses
-  const LABEL = 'Ping';
-  // Color of the current ping: green up to GOOD_MS, yellow up to OK_MS, red above
-  const GOOD_MS = 50;
-  const OK_MS = 150;
-  const COLORS = { good: '#4ade80', ok: '#fbbf24', bad: '#f87171' };
-  // Which section the row goes in: the first one that's showing wins
-  const SECTIONS = [/direct stream/i, /transcod/i, /playback/i];
-  const AT_TOP = true;          // true = right under the section title, false = end of the section
-  // Optional: put it right under a specific row instead, e.g. /^player:?$/i
-  // for the "Player ... (Direct streaming)" row. null = use SECTIONS.
-  const AFTER_ROW = null;
+  const DEFAULTS = {
+    PING_EVERY_MS: 2000,   // time between pings while the panel is open
+    TIMEOUT_MS: 5000,      // a ping slower than this counts as no response
+    SAMPLES: 10,           // how many recent pings the average uses
+    LABEL: 'Ping',
+    // Color of the current ping: green up to GOOD_MS, yellow up to OK_MS, red above
+    GOOD_MS: 50,
+    OK_MS: 150,
+    COLORS: { good: '#4ade80', ok: '#fbbf24', bad: '#f87171' },
+    // Which section the row goes in: the first one that's showing wins
+    SECTIONS: [/direct stream/i, /transcod/i, /playback/i],
+    AT_TOP: true,          // true = right under the section title, false = end of the section
+    // Optional: put it right under a specific row instead, e.g. 'player' or /^player:?$/i
+    // for the "Player ... (Direct streaming)" row. null = use SECTIONS.
+    AFTER_ROW: null
+  };
   const LOG = '[nfx-ping]';
-  const DEBUG = false;
 
   const reg = (window.nfx = window.nfx || {});
   reg.scripts = reg.scripts || {};
   function debugOn() {
-    if (DEBUG || window.nfxDebugOn) return true;
+    if (window.nfxDebugOn) return true;
     try { return localStorage.getItem('nfxDebug') === '1'; } catch (e) { return false; }
   }
   function dbg() {
@@ -47,6 +48,34 @@
     if (console.table) console.table(out); else console.log(out);
     return out;
   };
+  reg.settings = reg.settings || function (name, log, defaults) {
+    function kind(v) { return v === null ? 'null' : Array.isArray(v) ? 'list' : typeof v; }
+    function merge(base, given, path) {
+      const out = Object.assign({}, base);
+      Object.keys(given).forEach(function (k) {
+        if (!Object.prototype.hasOwnProperty.call(base, k)) {
+          console.warn(log, 'unknown setting: ' + path + k);
+          return;
+        }
+        const want = kind(base[k]);
+        if (want !== 'null' && kind(given[k]) !== want) {
+          console.warn(log, 'ignored setting ' + path + k + ': expected ' + want + ', got ' + kind(given[k]));
+          return;
+        }
+        out[k] = want === 'object' ? merge(base[k], given[k], path + k + '.') : given[k];
+      });
+      return out;
+    }
+    const mine = window.nfxSettings ? window.nfxSettings[name] : undefined;
+    if (mine !== undefined && kind(mine) !== 'object') {
+      console.warn(log, 'ignored nfxSettings.' + name + ': expected object, got ' + kind(mine));
+    }
+    return merge(defaults, kind(mine) === 'object' ? mine : {}, '');
+  };
+
+  const {
+    PING_EVERY_MS, TIMEOUT_MS, SAMPLES, LABEL, GOOD_MS, OK_MS, COLORS, SECTIONS, AT_TOP, AFTER_ROW
+  } = reg.settings('ping', LOG, DEFAULTS);
 
   let statsEl = null;
   let watched = null;
@@ -88,12 +117,17 @@
     return true;
   }
 
+  function isAfterRow(text) {
+    if (typeof AFTER_ROW === 'string') return text.toLowerCase().includes(AFTER_ROW.toLowerCase());
+    return text.search(AFTER_ROW) >= 0;
+  }
+
   function placement(row) {
     if (AFTER_ROW) {
       const labels = statsEl.querySelectorAll('.playerStats-stat-label');
       for (let i = 0; i < labels.length; i++) {
         const r = labels[i].closest('.playerStats-stat');
-        if (r && !isAddedRow(r) && !isHeader(r) && AFTER_ROW.test(labels[i].textContent.trim())) return r;
+        if (r && !isAddedRow(r) && !isHeader(r) && isAfterRow(labels[i].textContent.trim())) return r;
       }
     }
     const heads = [];
@@ -203,7 +237,7 @@
       dbg('ping', nowText);
       ensureRow();
     }
-    pingTimer = setTimeout(function () { loop(my); }, PING_EVERY_MS);
+    pingTimer = setTimeout(function () { loop(my); }, Math.max(250, PING_EVERY_MS));
   }
 
   function panelOf(el) { return el.closest('.playerStats') || el.parentNode || el; }

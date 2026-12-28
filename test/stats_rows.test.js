@@ -186,3 +186,22 @@ for (const [name, file] of [['ping', PING], ['buffer', BUFFER], ['network', NET]
     assert.ok(fresh.querySelector('.nfx-' + name + '-row'));
   });
 }
+
+for (const after of ['player', /^player:?$/i]) {
+  test('ping: goes under the row named in AFTER_ROW, given as ' + typeof after, async t => {
+    const p = start(t, [PING], window => { window.nfxSettings = { ping: { AFTER_ROW: after } }; });
+    await p.advance(1000);
+    assert.match(p.$('.nfx-ping-row').previousElementSibling.textContent, /^Player:/);
+  });
+}
+
+test('ping: odd settings neither hide the row nor flood the server', async t => {
+  let pings = 0;
+  const p = start(t, [PING], window => {
+    window.nfxSettings = { ping: { AFTER_ROW: 'Player (', PING_EVERY_MS: 0 } };
+    window.fetch = async () => { if (++pings > 50) return new Promise(() => {}); return { ok: true, text: async () => '' }; };
+  });
+  await p.advance(2000);
+  assert.ok(p.$('.nfx-ping-row'));
+  assert.ok(pings > 2 && pings <= 8, pings + ' pings');
+});

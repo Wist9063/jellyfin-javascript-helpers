@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 4)) {
+  if (!base || !(base.version >= 5)) {
     if (tries === 50) console.error('[nfx-upnext] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -11,24 +11,29 @@
   window.__nfxUpNextLoaded = true;
 
   // ---- Settings ----
-  const POS_RIGHT = '3vw';        // distance from the right edge (px, vw or vh)
-  const POS_BOTTOM = '4vh';       // distance from the bottom edge (px, vw or vh)
-  const CARD_WIDTH = '360px';     // never wider than 80% of the screen
-  const GAP_PX = 12;              // space kept above anything the card moves up for
-  const RETRY_MS = 10000;         // wait this long before asking again after a failed lookup
-  // The card sits in the corner and moves up only while one of these is showing
-  // underneath it: the player controls, and skip buttons (intro/credits skip).
-  const LIFT_OVER = ['.videoOsdBottom', '.skip-button', '#skipIntro', '.skipIntro'];
-  const TEXT = {
-    nextEpisode: 'Next episode',          // small label above the title
-    upNext: 'Up next',                    // same, when it isn't an episode
-    countdown: 'in {s}s',                 // added after the label while counting down
-    nextEpisodeButton: 'Next Episode',
-    playNextButton: 'Play Next',
-    creditsButton: 'Watch Credits'
+  const DEFAULTS = {
+    POS_RIGHT: '3vw',        // distance from the right edge (px, vw or vh)
+    POS_BOTTOM: '4vh',       // distance from the bottom edge (px, vw or vh)
+    CARD_WIDTH: '360px',     // never wider than 80% of the screen
+    GAP_PX: 12,              // space kept above anything the card moves up for
+    RETRY_MS: 10000,         // wait this long before asking again after a failed lookup
+    // The card sits in the corner and moves up only while one of these is showing
+    // underneath it: the player controls, and skip buttons (intro/credits skip).
+    LIFT_OVER: ['.videoOsdBottom', '.skip-button', '#skipIntro', '.skipIntro'],
+    TEXT: {
+      nextEpisode: 'Next episode',          // small label above the title
+      upNext: 'Up next',                    // same, when it isn't an episode
+      countdown: 'in {s}s',                 // added after the label while counting down
+      nextEpisodeButton: 'Next Episode',
+      playNextButton: 'Play Next',
+      creditsButton: 'Watch Credits'
+    }
   };
   const LOG = '[nfx-upnext]';
-  const DEBUG = false;
+
+  const {
+    POS_RIGHT, POS_BOTTOM, CARD_WIDTH, GAP_PX, RETRY_MS, LIFT_OVER, TEXT
+  } = window.nfx.settings('upnext', LOG, DEFAULTS);
 
   let card = null;
   let refs = null;
@@ -121,7 +126,7 @@
   `;
   document.head.appendChild(style);
 
-  const dbg = base.logger(LOG, DEBUG);
+  const dbg = base.logger(LOG);
   const { el, stripTags, overlayHost, applyThemeFont, thumbUrl } = base;
 
   function ensureCard() {

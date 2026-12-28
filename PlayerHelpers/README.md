@@ -2,7 +2,11 @@
 
 Netflix-style additions to the video player. See the [main README](../README.md) for how to install them. All three **need `JF_Base.js`**.
 
+To change a setting, put it in the script's section of [`window.nfxSettings`](../README.md#change-settings).
+
 ## Pause_Screen.js
+
+Settings section: `pause`
 
 Shows the title, description, ratings, time left and tracks after the video has been paused and idle for 5 seconds. Moving the mouse, pressing a key, touching or scrolling hides it. A mouse click resumes. It stays away while a menu or the episode panel is open.
 
@@ -16,6 +20,8 @@ Shows the title, description, ratings, time left and tracks after the video has 
 
 ## Episode_Panel.js
 
+Settings section: `episodes`
+
 Adds an **Episodes** button to the player controls, for shows only. It opens a list with a season picker, thumbnails, runtimes, descriptions and progress. Choosing an episode plays it from where you left off. You can also mark episodes watched or unwatched.
 
 | Setting | Default | Meaning |
@@ -28,6 +34,8 @@ Adds an **Episodes** button to the player controls, for shows only. It opens a l
 | `RETRY_MS` | 3000 | Wait before asking the server again after a failed load |
 
 ## Upnext_Card.js
+
+Settings section: `upnext`
 
 Restyles Jellyfin's own "up next" popup as a card in the bottom-right corner, with a thumbnail, a description and a button that fills as the countdown runs. Jellyfin still handles the timing and autoplay. The card moves up when the player controls or a skip button are in the way.
 

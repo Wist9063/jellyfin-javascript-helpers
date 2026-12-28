@@ -2,7 +2,7 @@
 (function waitForBase(tries) {
   'use strict';
   const base = window.nfx && window.nfx.base;
-  if (!base || !(base.version >= 4)) {
+  if (!base || !(base.version >= 5)) {
     if (tries === 50) console.error('[nfx-episodes] needs the current JF_Base.js, see README.md');
     setTimeout(function () { waitForBase(tries + 1); }, 200);
     return;
@@ -11,31 +11,37 @@
   window.__nfxEpisodesLoaded = true;
 
   // ---- Settings ----
-  const POPOVER = true;           // true = pops out of the Episodes button, false = full-height drawer
-  const PANEL_WIDTH = '420px';    // never wider than 92% of the screen
-  const THUMB_WIDTH = '120px';
-  const ACCENT = null;            // null = match your theme's progress bars, or e.g. '#e50914'
-  const SHOW = {
-    seasons: true,                // season picker in the header
-    runtime: true,                // runtime next to each title
-    description: true,            // two lines of the episode overview
-    progress: true                // progress bar / watched check on the thumbnail
+  const DEFAULTS = {
+    POPOVER: true,           // true = pops out of the Episodes button, false = full-height drawer
+    PANEL_WIDTH: '420px',    // never wider than 92% of the screen
+    THUMB_WIDTH: '120px',
+    ACCENT: null,            // null = match your theme's progress bars, or e.g. '#e50914'
+    SHOW: {
+      seasons: true,                // season picker in the header
+      runtime: true,                // runtime next to each title
+      description: true,            // two lines of the episode overview
+      progress: true                // progress bar / watched check on the thumbnail
+    },
+    // The button is inserted before the first of these that exists in the controls
+    BUTTON_ANCHORS: ['.btnSubtitles', '.btnAudio', '.btnFullscreen', '.btnNextTrack'],
+    TEXT: {
+      button: 'Episodes',
+      loading: 'Loading episodes...',
+      empty: 'No episodes found.',
+      loadFailed: 'Could not load episodes.',
+      failed: 'Could not start that episode.',
+      markWatched: 'Mark watched',
+      markUnwatched: 'Mark unwatched',
+      markFailed: 'Could not change the watched state.',
+      season: 'Season '
+    },
+    RETRY_MS: 3000          // wait this long before asking again after a failed load
   };
-  // The button is inserted before the first of these that exists in the controls
-  const BUTTON_ANCHORS = ['.btnSubtitles', '.btnAudio', '.btnFullscreen', '.btnNextTrack'];
-  const TEXT = {
-    button: 'Episodes',
-    loading: 'Loading episodes...',
-    empty: 'No episodes found.',
-    failed: 'Could not start that episode.',
-    markWatched: 'Mark watched',
-    markUnwatched: 'Mark unwatched',
-    markFailed: 'Could not change the watched state.',
-    season: 'Season '
-  };
-  const RETRY_MS = 3000;          // wait this long before asking again after a failed load
   const LOG = '[nfx-episodes]';
-  const DEBUG = false;
+
+  const {
+    POPOVER, PANEL_WIDTH, THUMB_WIDTH, ACCENT, SHOW, BUTTON_ANCHORS, TEXT, RETRY_MS
+  } = window.nfx.settings('episodes', LOG, DEFAULTS);
 
   let root = null;
   let parts = null;
@@ -44,6 +50,7 @@
   let current = null;
   let shownSeasonId = null;
   let starting = false;
+  let marks = 0;
   const episodesCache = {};
 
   const ICON_EPISODES = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" ' +
@@ -175,7 +182,7 @@
   `;
   document.head.appendChild(style);
 
-  const dbg = base.logger(LOG, DEBUG);
+  const dbg = base.logger(LOG);
   const { el, stripTags, overlayHost, applyThemeFont, thumbUrl } = base;
 
   function runtimeText(ticks) {
@@ -331,7 +338,8 @@
       })
       .catch(function (e) {
         console.warn(LOG, 'could not load episodes', e);
-        return episodesCache[seasonId] || [];
+        if (!episodesCache[seasonId]) throw e;
+        return episodesCache[seasonId];
       });
   }
 
@@ -493,6 +501,11 @@
         item.UserData.Played = wantPlayed;
         item.UserData.PlaybackPositionTicks = 0;
         dbg('marked', item.Name, wantPlayed ? 'watched' : 'unwatched');
+        marks++;
+        if (!r.isConnected) {
+          if (open && shownSeasonId) refreshSeason(shownSeasonId, true);
+          return;
+        }
         const fresh = row(item);
         r.replaceWith(fresh);
         if (hadFocus) { const m = fresh.querySelector('.nfx-eps-mark'); if (m) m.focus(); }
@@ -549,8 +562,17 @@
     const cached = episodesCache[seasonId];
     if (cached) renderList(cached, false);
     else if (!quiet) message(TEXT.loading);
+    refreshSeason(seasonId, !!cached);
+  }
+
+  function refreshSeason(seasonId, keepScroll) {
+    const before = marks;
     getEpisodes(current.SeriesId, seasonId).then(function (items) {
-      if (shownSeasonId === seasonId && open) renderList(items, !!cached);
+      if (shownSeasonId !== seasonId || !open) return;
+      if (marks !== before) { refreshSeason(seasonId, keepScroll); return; }
+      renderList(items, keepScroll);
+    }).catch(function () {
+      if (shownSeasonId === seasonId && open) message(TEXT.loadFailed);
     });
   }
 
@@ -577,7 +599,8 @@
         parts.seasons.appendChild(o);
       }
       parts.seasons.style.display = seasons.length > 1 ? '' : 'none';
-      loadSeason(current.SeasonId || (seasons[0] && seasons[0].Id), false);
+      const seasonId = current.SeasonId || (seasons[0] && seasons[0].Id);
+      if (seasonId) loadSeason(seasonId, false); else message(TEXT.loadFailed);
     });
   }
 

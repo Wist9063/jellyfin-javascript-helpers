@@ -129,3 +129,53 @@ test('unseen items are listed past the limit, seen ones are not', async t => {
   await p.openAndClose();
   assert.equal(rows(), 15);
 });
+
+for (const [minutes, want] of [[10, 7], [0, 1], [999999, 1]]) {
+  test('checks for new items when REFRESH_MIN is ' + minutes, async t => {
+    let asked = 0;
+    const p = load(t, 'UIHelper/NotiBell.js', {
+      getCurrentUserId: () => 'u', getItems: async () => { asked++; return { Items: [] }; }
+    }, '<div class="skinHeader"><button class="headerUserButton"></button></div>', window => {
+      window.nfxSettings = { bell: { REFRESH_MIN: minutes } };
+      const { setInterval } = window;
+      window.setInterval = (fn, ms) => { assert.ok(ms > 0 && ms < 2 ** 31); return setInterval(fn, ms); };
+    });
+    await p.advance(61 * 60e3);
+    assert.equal(asked, want);
+  });
+}
+
+test('a date far in the future does not keep the bell lit', async t => {
+  const far = '2099-01-01T00:00:00Z';
+  const now = new Date().toISOString();
+  const p = start(t, async () => ({ Items: [
+    { Id: 'f', Name: 'Future', Type: 'Movie', DateCreated: far },
+    { Id: 'e', Name: 'Ep', Type: 'Episode', SeriesId: 's', SeriesName: 'Show', DateCreated: far },
+    { Id: 'n', Name: 'New', Type: 'Movie', DateCreated: now }
+  ] }));
+  await p.advance(1000);
+  assert.equal(p.badge(), '1');
+  await p.openAndClose();
+  assert.equal(p.badge(), '0');
+});
+
+test('a hidden tab does not ask the server, and catches up when shown', async t => {
+  let asked = 0;
+  let hidden = false;
+  const p = start(t, async () => { asked++; return { Items: [] }; });
+  Object.defineProperty(p.document, 'hidden', { get: () => hidden });
+  const show = async on => {
+    hidden = !on;
+    p.document.dispatchEvent(new p.window.Event('visibilitychange'));
+    await p.advance(0);
+  };
+  await p.advance(1000);
+  await show(false);
+  await p.advance(HOUR);
+  assert.equal(asked, 1);
+  await show(true);
+  assert.equal(asked, 2);
+  await show(false);
+  await show(true);
+  assert.equal(asked, 2);
+});
