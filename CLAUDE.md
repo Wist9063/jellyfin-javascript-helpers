@@ -6,12 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Custom UI scripts for the Jellyfin web client (`NotiBell.js` and `MovieBar.js` target Jellyfin 12). Each `.js` file is pasted as its own script into n00bcodr's JavaScript Injector plugin (Dashboard > Plugins > JavaScript Injector) and runs directly in the browser.
 
-There is no build or linter. npm is only used for the tests (jsdom), never for the scripts themselves. Local checks:
+There is no linter, and the scripts need no build: npm is only used for the tests (jsdom) and for `npm run build` (esbuild), which joins and minifies every script into the untracked `dist/jellyfin-helpers.min.js`. `npm test` builds it first and tests it. The release workflow commits it under a `<version>-min` tag, because jsDelivr only serves files in git. Local checks:
 
 ```sh
 npm install && npm test                                       # behaviour tests in test/
 node --check PlayerHelpers/Pause_Screen.js                    # syntax check one file
-LC_ALL=C grep -nP '[^\x00-\x7F]' -r --include=*.js --exclude-dir=node_modules .  # must print nothing (see below)
+LC_ALL=C grep -nP '[^\x00-\x7F]' -r --include=*.js --exclude-dir=node_modules --exclude-dir=dist .  # must print nothing (see below)
 ```
 
 jsdom has no layout: every element has zero size and images never load. `test/load.js` runs scripts in a fake page with a clock the test moves by hand. `test/all_scripts.test.js` finds every script by folder and checks the rules below (ASCII, loads alone or waits for the base, any load order), so new scripts are covered automatically.

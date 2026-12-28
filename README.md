@@ -22,15 +22,14 @@ Injected scripts run with the access of whoever is signed in, admins included. O
 
 ### By link
 
-Instead of pasting, you can load everything from one link:
+Instead of pasting, you can load everything from one minified file:
 
 1. In the plugin, tick **Allow external script URLs**.
 2. Copy the link from the [latest release](https://github.com/Wist9063/jellyfin-javascript-helpers/releases/latest).
 3. Add one entry, put the link in **Script URL**, leave the code box empty and **Load as module** off.
 
-To leave a script out, delete its part between the commas. To update, replace the link with the one from the newer release. Settings can't be changed this way: paste the script instead, or edit it in a fork.
+To leave a script out, use the separate links from the release instead, one entry per script, with `JF_Base.js` if they need it. To update, replace the link with the one from the newer release. Settings can't be changed this way: paste the script instead, or edit it in a fork.
 
-To publish a new version, push a new tag. GitHub runs the tests and creates the release. Never reuse a tag: jsDelivr keeps serving the old files.
 
 ```sh
 git tag 1.0.1 && git push origin 1.0.1
@@ -59,4 +58,4 @@ npm install
 npm test
 ```
 
-npm is only used for the tests. They run in a simulated page, so check visual changes in a real Jellyfin client too.
+npm is only used for the tests and for `npm run build`, which makes the minified file in `dist/` (`npm test` runs it too). They run in a simulated page, so check visual changes in a real Jellyfin client too.

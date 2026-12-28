@@ -7,8 +7,9 @@ const load = require('./load');
 
 const ROOT = path.join(__dirname, '..');
 const BASE = 'JF_Base.js';
+const BUNDLE = 'dist/jellyfin-helpers.min.js';  // made by npm run build
 const dirs = fs.readdirSync(ROOT, { withFileTypes: true })
-  .filter(d => d.isDirectory() && !/^(\.|node_modules$|test$)/.test(d.name)).map(d => d.name);
+  .filter(d => d.isDirectory() && !/^(\.|node_modules$|test$|dist$)/.test(d.name)).map(d => d.name);
 const SCRIPTS = ['.', ...dirs].flatMap(d =>
   fs.readdirSync(path.join(ROOT, d)).filter(f => f.endsWith('.js')).map(f => path.join(d, f)));
 const OTHERS = SCRIPTS.filter(f => f !== BASE);
@@ -23,12 +24,12 @@ function checkAll(window, count) {
 
 test('all scripts are found', () => assert.ok(SCRIPTS.includes(BASE) && OTHERS.length >= 8 && NEEDS_BASE.length >= 5));
 
-for (const file of SCRIPTS) {
+for (const file of [...SCRIPTS, BUNDLE]) {
   test(file + ' is pure ASCII', () => {
     assert.doesNotMatch(fs.readFileSync(path.join(ROOT, file), 'utf8'), /[^\x00-\x7F]/);
   });
 
-  if (NEEDS_BASE.includes(file)) continue;
+  if (file === BUNDLE || NEEDS_BASE.includes(file)) continue;
 
   test(file + ' works alone, without ApiClient, and only loads once', async t => {
     const page = load(t, file);
@@ -64,8 +65,8 @@ for (const file of NEEDS_BASE) {
   }
 }
 
-for (const [label, order] of [['first', [BASE, ...OTHERS]], ['last', [...OTHERS, BASE]]]) {
-  test('all scripts work together with the base loaded ' + label, async t => {
+for (const [label, order] of [['with the base first', [BASE, ...OTHERS]], ['with the base last', [...OTHERS, BASE]], ['as the minified bundle', [BUNDLE]]]) {
+  test('all scripts work together ' + label, async t => {
     const sent = [];
     const page = load(t, order, {
       getCurrentUserId: () => 'u', deviceId: () => 'd', getUrl: p => p, getImageUrl: () => 'x',
